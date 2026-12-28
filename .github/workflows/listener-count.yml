@@ -1,0 +1,36 @@
+name: Слушатели радио PD
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/listener-count.yml']
+
+permissions: {}
+
+jobs:
+  listeners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Записать число слушателей в сводке
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          from urllib.request import urlopen
+
+          url = 'https://pd-wave-likes.netlify.app/api/listeners'
+          try:
+              with urlopen(url, timeout=15) as response:
+                  count = json.load(response)['count']
+              if type(count) is not int or count < 0:
+                  raise ValueError()
+          except (OSError, ValueError, TypeError, KeyError):
+              count = 'нет данных'
+              print('::warning::Сервис счётчика временно недоступен')
+          stamp = datetime.now(timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M МСК')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              print(f'### 🎧 Сейчас слушают • {count}\n\n{stamp}', file=summary)
+          PY
