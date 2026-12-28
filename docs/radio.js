@@ -110,7 +110,7 @@ function bindLike(button,item){
  button.dataset.song=item.name;
  button.disabled=false;
 }
-// Browsing a tab never interrupts playback. Selecting a row sets the queue.
+// Opening Favorites is a preview until a track is chosen or restored.
 let favorites = new Set(), favoriteStatus = 'loading', playingFavorites = false;
 const playlistTabs = ['upcoming','all','favorites'];
 const tabKey='pd-wave:tab:v1', favoriteTrackKey='pd-wave:favorite-track:v1';
@@ -218,7 +218,7 @@ function buildQ(){
  b.innerHTML='<img alt=""><span class="mini"><svg><use href="#play"/></svg><span class="equal"><i></i><i></i><i></i><i></i></span></span><span class="meta"><b></b><span></span></span><span class="dur"></span>';
  if(!o.image)o.image=art(i);
  b.querySelector('img').src=o.image;b.querySelector('b').textContent=o.name;b.querySelector('.meta span').textContent=o.theme;b.querySelector('.dur').textContent=time(Math.round(o.duration));
- b.onclick=()=>{if(!personal)checkpointFavorite();playingFavorites=personal;select(i,0,false);if(innerWidth<=720)window.scrollTo({top:0,behavior:reduced?'instant':'smooth'})};
+ b.onclick=()=>{playingFavorites=personal;select(i,0,false);if(innerWidth<=720)window.scrollTo({top:0,behavior:reduced?'instant':'smooth'})};
  const line=document.createElement('div'),down=document.createElement('a');
  line.className='entry'+(i===nowIndex?' active':'');
  down.className='get';down.innerHTML='<svg aria-hidden="true"><use href="#getmp3"/></svg>';
@@ -430,6 +430,13 @@ seek.addEventListener('keydown',e=>{
 });
 function showTab(key){
  if(key!==view&&(key==='favorites'||view==='favorites'))$('list').scrollTop=0;
+ // Leaving Favorites immediately restores full-list navigation, including
+ // auto-advance and media buttons, without reloading the current audio.
+ if(key!=='favorites' && playingFavorites){
+  checkpointFavorite();
+  playingFavorites=false;
+  state();
+ }
  view=key;
  for(const n of playlistTabs)$(n).setAttribute('aria-pressed',String(n===key));
  if(tr.length)buildQ();
