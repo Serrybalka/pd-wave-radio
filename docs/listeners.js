@@ -4,6 +4,8 @@
   const audio = document.getElementById('stream');
   const label = document.getElementById('audience');
   const number = document.getElementById('listeners');
+  const record = document.getElementById('peak');
+  const stamp = document.getElementById('peak-time');
   const hint = label.title;
   const endpoint = 'https://pd-wave-likes.netlify.app/api/listeners';
   const key = 'pd-wave:presence:v1';
@@ -30,6 +32,21 @@
   }
 
   const format = new Intl.NumberFormat('ru-RU');
+  const moscow = new Intl.DateTimeFormat('ru-RU',{
+    timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+  });
+  let best = 0;
+  function showPeak(peak,count) {
+    // Older servers only returned count. Keep the last confirmed record on errors.
+    if (!Number.isSafeInteger(peak?.count) || peak.count <= best || peak.count < count ||
+        !Number.isSafeInteger(peak.at) || peak.at <= 0 || peak.at > 8.64e15) return;
+    best = peak.count;
+    record.textContent = format.format(best);
+    stamp.dateTime = new Date(peak.at).toISOString();
+    stamp.textContent = moscow.format(peak.at).replace(',','') + ' МСК';
+    stamp.hidden = false;
+  }
   async function report(kind) {
     const ticket = ++latest;
     lastRequest = Date.now();
@@ -47,10 +64,11 @@
     try {
       const response = await fetch(endpoint,{...options,signal:controller.signal});
       if (!response.ok) throw Error();
-      const {count} = await response.json();
+      const {count,peak} = await response.json();
       if (!Number.isSafeInteger(count) || count < 0) throw Error();
       if (ticket !== latest || away) return;
       number.textContent = format.format(count);
+      showPeak(peak,count);
       label.title = hint;
     } catch {
       if (ticket !== latest || away) return;

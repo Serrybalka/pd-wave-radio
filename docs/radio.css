@@ -282,24 +282,42 @@ footer{padding:20px 0 32px;border-top:1px solid var(--rule);color:#979aa2;font-s
  #visuals svg{height:16px;width:16px}
 }
 
-/* The station audience belongs to the whole player, across all playlists. */
+
+/* One station-wide record. Wrap the timestamp as a unit on narrow screens. */
+.brand{min-width:0}
+.brand img{flex:none}
 .brand-copy{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:4px}
-.audience{display:flex;align-items:center;gap:7px;line-height:1.2;color:var(--muted);font-size:.875rem;letter-spacing:-.012em;white-space:nowrap}
+.audience{--space:6px;display:flex;flex-wrap:wrap;align-items:center;gap:3px calc(var(--space)*2 + .4em);width:100%;overflow:clip;line-height:1.25;color:var(--muted);font-size:.875rem;letter-spacing:-.012em;white-space:nowrap}
+.audience-values{display:inline-flex;align-items:center;gap:var(--space)}
 .audience svg{flex:none;width:17px;height:17px;fill:none;color:var(--acid)}
-.audience-dot{color:var(--muted);font-size:.82em}
+.audience-dot,.audience time::before{color:var(--muted);font-size:.82em}
 .audience b{color:var(--fg);font-variant-numeric:tabular-nums}
+.peak-caption{font-size:.86em;font-weight:700;letter-spacing:.035em}
+.audience time{position:relative;font-variant-numeric:tabular-nums}
+.audience time::before{content:'•';position:absolute;right:100%;top:0;line-height:inherit;height:100%;display:grid;place-items:center;width:calc(var(--space)*2 + .49em)}
 [data-theme=light] .audience svg{color:var(--ink)}
-@media(max-width:720px){
- .brand-copy{gap:4px}
- .audience{font-size:.765rem;gap:5px}
+@media(min-width:721px) and (max-width:950px){
+ header{gap:12px;min-height:84px}
+ .audience{--space:4px;font-size:clamp(.735rem,1.61vw,.81rem)}
  .audience svg{width:15px;height:15px}
 }
-@media(max-width:365px){
- .audience{font-size:.71rem;gap:4px}
+@media(max-width:720px){
+ header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px 10px;height:auto;padding:calc(12px + env(safe-area-inset-top)) 0 12px}
+ .brand,.brand-copy{display:contents}
+ .header-actions{grid-column:3;grid-row:1}
+ .audience{grid-column:1/-1;grid-row:2;--space:clamp(3px,3vw - 8px,5px);font-size:clamp(.7rem,3vw,.8125rem)}
+ .audience svg{width:15px;height:15px}
+}
+@media(max-width:420px){header{column-gap:7px}}
+@media(max-width:375px){
+ .audience{--space:3px;letter-spacing:-.018em}
  .audience svg{width:14px;height:14px}
 }
-
+@media(max-width:359px){
+ .audience{font-size:.75rem;--space:4px}
+ .audience time{margin-left:18px}
+ .audience time::before{display:none}
+}
 @media(max-width:339px){
- .audience{gap:3px;letter-spacing:-.02em}
  .brand img{width:34px;height:34px}
 }

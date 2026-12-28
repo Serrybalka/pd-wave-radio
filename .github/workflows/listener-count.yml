@@ -18,19 +18,30 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          from datetime import datetime, timedelta, timezone
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
           from urllib.request import urlopen
 
           url = 'https://pd-wave-likes.netlify.app/api/listeners'
+          moscow = ZoneInfo('Europe/Moscow')
+          record = '—'
           try:
               with urlopen(url, timeout=15) as response:
-                  count = json.load(response)['count']
+                  data = json.load(response)
+              count = data['count']
               if type(count) is not int or count < 0:
                   raise ValueError()
-          except (OSError, ValueError, TypeError, KeyError):
+              peak = data['peak']
+              if peak is not None:
+                  high, at = peak['count'], peak['at']
+                  if type(high) is not int or high < max(count, 1) or type(at) is not int or at <= 0:
+                      raise ValueError()
+                  date = datetime.fromtimestamp(at / 1000, moscow)
+                  record = f'{high} • {date:%d.%m.%Y %H:%M} МСК'
+          except (OSError, ValueError, TypeError, KeyError, OverflowError):
               count = 'нет данных'
               print('::warning::Сервис счётчика временно недоступен')
-          stamp = datetime.now(timezone(timedelta(hours=3))).strftime('%d.%m.%Y %H:%M МСК')
+          stamp = datetime.now(moscow).strftime('%d.%m.%Y %H:%M МСК')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
-              print(f'### 🎧 Сейчас слушают • {count}\n\n{stamp}', file=summary)
+              print(f'### 🎧 Сейчас слушают • {count} • MAX • {record}\n\nЗамер {stamp}', file=summary)
           PY

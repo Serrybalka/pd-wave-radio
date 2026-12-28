@@ -112,20 +112,21 @@ const script=await readFile(new URL('../docs/listeners.js',import.meta.url),'utf
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function page(saved=new Map()){
   const calls=[],timers=new Map(),output={},label={title:'hint'},win=new EventTarget();
-  let time=1000000,fail=false;
+  const record={textContent:'—'},stamp={hidden:true};
+  let time=1000000,fail=false,answer;
   const audio=Object.assign(new EventTarget(),{paused:true,ended:false,volume:.5,muted:false,currentTime:0,readyState:4});
-  const document=Object.assign(new EventTarget(),{hidden:false,getElementById:id=>({stream:audio,listeners:output,audience:label})[id]});
+  const document=Object.assign(new EventTarget(),{hidden:false,getElementById:id=>({stream:audio,listeners:output,audience:label,peak:record,'peak-time':stamp})[id]});
   const localStorage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
   const fetch=async(endpoint,options)=>{
     assert.equal(endpoint,url);
     const body=options.body?JSON.parse(options.body):null;
     calls.push({body,keepalive:options.keepalive});
     if(fail)throw Error('offline');
-    return Response.json({count:body?.active?1:0});
+    return Response.json(answer ?? {count:body?.active?1:0});
   };
   vm.runInNewContext(script,{window:win,navigator:{},document,localStorage,fetch,AbortController,crypto:webcrypto,
-    Date:{now:()=>time},setTimeout(fn,t){timers.set(fn,time+t);return fn},clearTimeout:fn=>timers.delete(fn)});
-  return {calls,output,audio,document,win,offline:b=>fail=b,
+    Date:class extends Date {static now(){return time}},setTimeout(fn,t){timers.set(fn,time+t);return fn},clearTimeout:fn=>timers.delete(fn)});
+  return {calls,output,record,stamp,audio,document,win,offline:b=>fail=b,respond:value=>answer=value,
     async tick(n){
       time+=n;
       for(const [fn,t] of [...timers]) if(t<=time&&timers.delete(fn))fn();
@@ -134,6 +135,22 @@ function page(saved=new Map()){
     async emit(name,props={}){Object.assign(audio,props);audio.dispatchEvent(new Event(name));await flush()}
   };
 }
+test('record UI uses Moscow time across midnight, keeps old record while offline and updates in place',async()=>{
+  const p=page(),at=Date.parse('2026-12-31T20:59:50Z');
+  p.respond({count:0,peak:null});await p.tick(1000);
+  assert.equal(p.stamp.hidden,true);assert.equal(p.record.textContent,'—');
+  p.respond({count:2,peak:{count:5,at}});await p.tick(30_000);
+  assert.equal(p.stamp.hidden,false);assert.equal(p.record.textContent,'5');
+  assert.equal(p.stamp.textContent,'31.12.2026 23:59 МСК');
+  p.respond({count:5,peak:{count:5,at:at+20_000}});await p.tick(30_000);
+  assert.equal(p.stamp.textContent,'31.12.2026 23:59 МСК');
+  p.respond({count:6,peak:{count:6,at:at+40_000}});await p.tick(30_000);
+  assert.equal(p.stamp.textContent,'01.01.2027 00:00 МСК');
+  assert.equal(p.stamp.dateTime,'2026-12-31T21:00:30.000Z');
+  p.offline(true);await p.tick(30_000);
+  assert.equal(p.output.textContent,'—');assert.equal(p.record.textContent,'6');
+  assert.equal(p.stamp.textContent,'01.01.2027 00:00 МСК');
+});
 test('only advancing unmuted audio counts, including background playback, mute, pause and exit',async()=>{
   const saved=new Map(),a=page(saved),b=page(saved);
   await a.tick(1000);assert.equal(a.calls[0].body,null);assert.equal(a.output.textContent,'0');

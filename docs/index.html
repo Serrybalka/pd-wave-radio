@@ -19,11 +19,11 @@
  // Begin fetching the schedule in parallel with the interface.
  const firstSchedule = fetch('station.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
 </script>
-<link rel="stylesheet" href="radio.css?v=8">
+<link rel="stylesheet" href="radio.css?v=9">
 <script defer src="radio.js?v=12"></script>
 <script defer src="likes.js?v=2"></script>
 <script defer src="visuals.js?v=3"></script>
-<script defer src="listeners.js?v=1"></script>
+<script defer src="listeners.js?v=2"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -41,8 +41,12 @@
 <header>
  <div class="brand"><img src="icon.svg" width="48" height="48" alt="PD" id="brandmark"><div class="brand-copy"><h1>Волна <span>продуктового дизайна</span></h1>
    <div class="audience" id="audience" title="Обновляем число слушателей каждые 30 секунд">
+    <span class="audience-values">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16v-4a9 9 0 0 1 18 0v4"/><rect x="3" y="12" width="5.2" height="8.5" rx="2.1"/><rect x="15.8" y="12" width="5.2" height="8.5" rx="2.1"/></svg>
-    <span>Сейчас слушают</span><span class="audience-dot" aria-hidden="true">•</span><b id="listeners" aria-live="off">—</b>
+     <span>Сейчас слушают</span><span class="audience-dot" aria-hidden="true">•</span><b id="listeners" aria-live="off">—</b>
+     <span class="audience-dot" aria-hidden="true">•</span><span class="peak-caption" title="Рекорд одновременных слушателей">MAX</span><span class="audience-dot" aria-hidden="true">•</span><b id="peak">—</b>
+    </span>
+    <time id="peak-time" title="Первое достижение рекорда по московскому времени" hidden></time>
    </div>
   </div></div>
  <div class="header-actions">
