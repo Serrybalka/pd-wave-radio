@@ -5,6 +5,7 @@
  const ctx=surface.getContext('2d',{alpha:true});
  if(!ctx)return;
  const modes=Array.from(group.querySelectorAll('button'));
+ const visualKey='pd-wave:visual:v1';
  const hints={
   morph:'Морф. Нажмите для волны или потяните за сетку',
   cube:'Куб. Нажмите, чтобы изменить ширину, или потяните, чтобы повернуть'
@@ -493,7 +494,7 @@ function makeRaster(){
   else turnY=clamp(turnY+(e.key==='ArrowUp'?.24:-.24),-1.23,1.23);
   wake();
  });
- function displayForm(next){
+ function displayForm(next,animate=true){
   if(mode===next)return;
   release();
   if(frameId)cancelAnimationFrame(frameId);
@@ -514,12 +515,19 @@ function makeRaster(){
    draw(performance.now(),true);wake();
   }
   const visible=disc?wax:surface;
-  if(!reducedMotion.matches&&visible.animate)visible.animate(
+  if(animate&&!reducedMotion.matches&&visible.animate)visible.animate(
    [{opacity:.3,transform:'scale(.94)'},{opacity:1,transform:'scale(1)'}],
    {duration:255,easing:'cubic-bezier(.2,.7,.27,1)'});
  }
+ function restoreForm(){
+  const saved=recalled(visualKey);
+  if(modes.some(button=>button.dataset.view===saved))displayForm(saved,false);
+ }
  for(const [i,button] of modes.entries()){
-  button.onclick=()=>displayForm(button.dataset.view);
+  button.onclick=()=>{
+   remember(visualKey,button.dataset.view);
+   displayForm(button.dataset.view);
+  };
   button.onkeydown=e=>{
    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
    e.preventDefault();
@@ -528,6 +536,8 @@ function makeRaster(){
   };
  }
  group.hidden=false;
+ restoreForm();
+ window.addEventListener('pageshow',event=>{if(event.persisted)restoreForm()});
  window.addEventListener('pd:theme',()=>draw(performance.now(),true));
  window.addEventListener('blur',release);
  document.addEventListener('visibilitychange',()=>{
