@@ -289,7 +289,8 @@ function idlePlayer(){
 }
 function fail(id,error){
  if(serial!==id||!want)return;
- const blocked=error?.name==='NotAllowedError';
+ const blocked=error?.name==='NotAllowedError'||
+  (autoPending&&audio.muted&&error?.name==='AbortError'&&!audio.error);
  blockedOnEntry=blocked&&(live||(playingFavorites&&autoPending));
  idlePlayer();
  $('notice').textContent=blocked?'Браузер ждёт нажатия для запуска звука.':'Не удалось запустить звук. Нажмите воспроизведение ещё раз.';
@@ -300,12 +301,25 @@ function playingNow(){
  if(!pending&&!drag&&!audio.seeking)current=audio.currentTime;
  state();drawProgress();
 }
-function playNow(id){
+function playNow(id,retryMuted=autoPending&&audio.muted){
+ function rejected(error){
+  if(serial!==id||!want)return;
+  // A muted startup can be interrupted while the source is being loaded.
+  // Retry only that request, never a denied autoplay or a user pause.
+  if(retryMuted&&autoPending&&audio.muted&&!audio.error&&error?.name==='AbortError'){
+   setTimeout(()=>{
+    if(serial===id&&want&&autoPending&&audio.muted)playNow(id,false);
+   },300);
+   return;
+  }
+  if(autoPending&&audio.muted&&error?.name!=='NotAllowedError')console.warn('Muted playback:',error?.name);
+  fail(id,error);
+ }
  // Invoke play synchronously for both play buttons so a tap works on mobile.
  try{
   const request=audio.play();
-  if(request)request.then(()=>{if(serial===id)playingNow()}).catch(error=>fail(id,error));
- }catch(error){fail(id,error)}
+  if(request)request.then(()=>{if(serial===id)playingNow()}).catch(rejected);
+ }catch(error){rejected(error)}
 }
 function select(i,p=0,air=false,automatic=false){
  if(!tr.length)return;
@@ -432,6 +446,7 @@ const levelKey='pd-level',mutedKey='pd-wave:muted:v1';
 let lastAudible=82;
 function volume(v,save=true){
  v=Math.max(0,Math.min(100,v));
+ const resume=save&&v>0&&audio.muted&&(blockedOnEntry||(want&&autoPending&&audio.paused));
  if(v>0)lastAudible=v;
  audio.muted=v===0;
  try{audio.volume=v/100}catch{}
@@ -440,6 +455,7 @@ function volume(v,save=true){
  if(save){
   remember(levelKey,String(lastAudible));
   remember(mutedKey,v?'0':'1');
+  if(resume)start();
  }
 }
 function restoreVolume(event){
