@@ -1,0 +1,18 @@
+[build]
+  command = "npm test"
+  publish = "likes/public"
+  functions = "likes/functions"
+  ignore = 'test -n "$CACHED_COMMIT_REF" && git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- likes docs/station.json netlify.toml package.json package-lock.json'
+
+[build.environment]
+  NODE_VERSION = "22"
+  NPM_FLAGS = "--ignore-scripts --no-audit --no-fund"
+
+[functions]
+  node_bundler = "esbuild"
+
+[context.deploy-preview]
+  ignore = "exit 0"
+
+[context.branch-deploy]
+  ignore = "exit 0"
