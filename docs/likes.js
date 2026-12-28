@@ -46,7 +46,20 @@
       data.mine.every(k => data.counts[k] > 0);
   }
 
+  let lastFavorites = '';
   function render(pulse) {
+    // Include pending changes and their rollback, even for rows hidden by a filter.
+    const mine = new Set(state.mine);
+    for (const [track, liked] of pending) {
+      if (liked) mine.add(track);
+      else mine.delete(track);
+    }
+    const status = state.version >= 0 || !identity() ? 'ready' : failed ? 'error' : 'loading';
+    const signature = JSON.stringify([status,...mine]);
+    if (signature !== lastFavorites) {
+      lastFavorites = signature;
+      window.dispatchEvent(new CustomEvent('pd:favorites',{detail:{mine,status}}));
+    }
     for (const b of buttons()) {
       const key=b.dataset.track, known=state.mine.includes(key), busy=pending.has(key);
       const liked = busy ? pending.get(key) : known;

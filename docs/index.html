@@ -11,9 +11,9 @@
  // Begin fetching the schedule in parallel with the interface.
  const firstSchedule = fetch('station.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
 </script>
-<link rel="stylesheet" href="radio.css?v=4">
-<script defer src="radio.js?v=4"></script>
-<script defer src="likes.js?v=1"></script>
+<link rel="stylesheet" href="radio.css?v=5">
+<script defer src="radio.js?v=5"></script>
+<script defer src="likes.js?v=2"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -56,7 +56,12 @@
  </div>
 </section>
 <section class="queue" aria-label="Музыка станции"><div class="queuehead"><h2>Плейлист</h2><span id="count"></span></div>
-<div class="tabs" role="group" aria-label="Порядок треков"><button id="upcoming" aria-pressed="true">Сейчас и далее</button><button id="all" aria-pressed="false">Все треки</button></div>
+<div class="tabs" role="group" aria-label="Порядок треков"><button id="upcoming" aria-pressed="true">Сейчас и далее</button><button id="all" aria-pressed="false">Все треки</button><button id="favorites" aria-pressed="false">Избранное</button></div>
+<div id="favorites-empty" role="status" hidden>
+ <svg aria-hidden="true"><use href="#heart"/></svg>
+ <strong>В избранном пока пусто</strong>
+ <span>Нажмите на сердечко рядом с треком, чтобы добавить его сюда.</span>
+</div>
 <div id="list"></div></section>
 </main>
 <footer><span>Product Design Radio</span><button type="button" id="about-likes" aria-haspopup="dialog">Как работают лайки</button><span>Музыка из роликов о продуктовом дизайне</span></footer>
