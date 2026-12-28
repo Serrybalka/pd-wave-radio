@@ -281,3 +281,25 @@ footer{padding:20px 0 32px;border-top:1px solid var(--rule);color:#979aa2;font-s
  #visuals button{padding:0 3px;gap:3px;font-size:.77rem}
  #visuals svg{height:16px;width:16px}
 }
+
+/* The station audience belongs to the whole player, across all playlists. */
+.brand-copy{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:4px}
+.audience{display:flex;align-items:center;gap:7px;line-height:1.2;color:var(--muted);font-size:.875rem;letter-spacing:-.012em;white-space:nowrap}
+.audience svg{flex:none;width:17px;height:17px;fill:none;color:var(--acid)}
+.audience-dot{color:var(--muted);font-size:.82em}
+.audience b{color:var(--fg);font-variant-numeric:tabular-nums}
+[data-theme=light] .audience svg{color:var(--ink)}
+@media(max-width:720px){
+ .brand-copy{gap:4px}
+ .audience{font-size:.765rem;gap:5px}
+ .audience svg{width:15px;height:15px}
+}
+@media(max-width:365px){
+ .audience{font-size:.71rem;gap:4px}
+ .audience svg{width:14px;height:14px}
+}
+
+@media(max-width:339px){
+ .audience{gap:3px;letter-spacing:-.02em}
+ .brand img{width:34px;height:34px}
+}
