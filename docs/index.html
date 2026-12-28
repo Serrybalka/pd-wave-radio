@@ -8,11 +8,19 @@
 <link rel="manifest" href="app.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script>
+ // Set the saved palette before the stylesheet loads to avoid a dark flash.
+ const themeKey='pd-wave:theme:v1';
+ try{
+  if(localStorage.getItem(themeKey)==='light'){
+   document.documentElement.dataset.theme='light';
+   document.querySelector('meta[name=theme-color]').content='#f4f5f7';
+  }
+ }catch{}
  // Begin fetching the schedule in parallel with the interface.
  const firstSchedule = fetch('station.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
 </script>
 <link rel="stylesheet" href="radio.css?v=7">
-<script defer src="radio.js?v=9"></script>
+<script defer src="radio.js?v=10"></script>
 <script defer src="likes.js?v=2"></script>
 <script defer src="visuals.js?v=3"></script>
 </head>

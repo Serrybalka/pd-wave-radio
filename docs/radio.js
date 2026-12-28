@@ -491,7 +491,7 @@ async function boot(){
 }
 boot();
 
-// Theme is local to this page load. The audio element and queue stay mounted.
+// Only an explicit switch should animate or write a new preference.
 (()=>{
  const root=document.documentElement,button=$('theme-switch');
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -541,9 +541,11 @@ boot();
    });
   }finally{layer.remove()}
  }
+ if(root.dataset.theme==='light')apply(true);
  button.onclick=async()=>{
   if(busy)return;
   const light=!lightTheme;
+  remember(themeKey,light?'light':'dark');
   if(motion.matches){apply(light);return}
   const rect=button.getBoundingClientRect();
   const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
@@ -568,5 +570,9 @@ boot();
    busy=false;
   }
  };
- window.addEventListener('pageshow',event=>{if(event.persisted&&lightTheme)apply(false)});
+ window.addEventListener('pageshow',event=>{
+  if(!event.persisted)return;
+  const light=recalled(themeKey)==='light';
+  if(light!==lightTheme)apply(light);
+ });
 })();
