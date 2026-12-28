@@ -63,29 +63,31 @@ function makeDisc(){
  const brand=$('brandmark');
  if(brand.complete&&brand.naturalWidth)g.drawImage(brand,-139,-139,278,278);
 }
-let rotation=0,last=0;
-function vinyl(t){
- if(t-last<32)return;
+let rotation=0,last=0,lightTheme=false;
+function vinyl(t,repaint=false){
+ if(!repaint&&t-last<32)return;
  const song=tr[nowIndex],y=playing&&!reduced;
- if(y)rotation+=(Math.min(t-last,70))*.00056;
+ if(y&&!repaint)rotation+=(Math.min(t-last,70))*.00056;
  last=t;cx.setTransform(1,0,0,1,512,512);cx.clearRect(-512,-512,1024,1024);
  if(!song)return;
  cx.drawImage(lp,-512,-512);cx.save();cx.rotate(rotation);cx.drawImage(label,-512,-512);cx.restore();
  const p=Math.floor(current*20),power=song.power;
+ const played=lightTheme?'#22252a':'#e1fa0a',remaining=lightTheme?'#a6abb3':'#484b48';
  cx.lineCap='round';
  for(let i=0;i<180;i++){
   const r=tau*(i/180-.25);const a=Math.cos(r),b=Math.sin(r),ang=i/180;
   const boost=y?parseInt(power[Math.max(0,p-Math.abs(i%60-30))]||'0',16)/15:0;
   let length=9+(i%5==0?6:0)+boost*boost*21;
-  cx.beginPath();cx.moveTo(476*a,476*b);cx.lineTo((476+length)*a,(476+length)*b);cx.strokeStyle=ang<current/song.duration?'#e1fa0a':'#484b48';cx.lineWidth=i%5?3:4;cx.stroke();
+  cx.beginPath();cx.moveTo(476*a,476*b);cx.lineTo((476+length)*a,(476+length)*b);cx.strokeStyle=ang<current/song.duration?played:remaining;cx.lineWidth=i%5?3:4;cx.stroke();
  }
 }
 function drawProgress(){
  let item=tr[nowIndex];if(!item)return;
  let v=drag?Number($('seek').value):current;v=Math.max(0,Math.min(item.duration,v));
  const r=v/item.duration,c=$('wave').getContext('2d'),p=item.wave;
+ const played=lightTheme?'#22252a':'#e1fa0a',remaining=lightTheme?'#b1b5bf':'#505257';
  c.clearRect(0,0,1100,90);c.lineCap='round';c.lineWidth=5.1;
- p.forEach((b,j)=>{const x=5+j*1090/(p.length-1),h=Math.max(3,.392*b);c.beginPath();c.moveTo(x,45-h);c.lineTo(x,45+h);c.strokeStyle=j/p.length<r?'#e1fa0a':'#505257';c.stroke()});
+ p.forEach((b,j)=>{const x=5+j*1090/(p.length-1),h=Math.max(3,.392*b);c.beginPath();c.moveTo(x,45-h);c.lineTo(x,45+h);c.strokeStyle=j/p.length<r?played:remaining;c.stroke()});
  $('pointer').style.setProperty('--played',(r*100)+'%');
  $('elapsed').textContent=time(v);
  if(!drag)$('seek').value=v;
@@ -487,3 +489,82 @@ async function boot(){
  }catch(e){$('notice').textContent='Плейлист недоступен. Обновите страницу.';console.error(e)}
 }
 boot();
+
+// Theme is local to this page load. The audio element and queue stay mounted.
+(()=>{
+ const root=document.documentElement,button=$('theme-switch');
+ const motion=matchMedia('(prefers-reduced-motion: reduce)');
+ const duration=500;
+ let busy=false;
+ function apply(light){
+  lightTheme=light;
+  root.dataset.theme=light?'light':'dark';
+  button.title=light?'Включить тёмную тему':'Включить светлую тему';
+  button.setAttribute('aria-label',button.title);
+  document.querySelector('meta[name=theme-color]').content=light?'#f4f5f7':'#101113';
+  vinyl(performance.now(),true);
+  drawProgress();
+ }
+ // Older WebViews: put an inert copy of the old UI above the live page,
+ // then cut the same growing circle out of it. Never clone the audio element.
+ async function legacyReveal(x,y,radius,change){
+  const layer=document.createElement('div');
+  try{
+   layer.inert=true;
+   layer.setAttribute('aria-hidden','true');
+   layer.style.cssText='position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:10';
+   const shadow=layer.attachShadow({mode:'closed'});
+   const css=document.createElement('style');
+   css.textContent=Array.from(document.querySelector('link[href^="radio.css"]').sheet.cssRules,rule=>rule.cssText).join('\n').replaceAll(':root','.snapshot');
+   const frame=document.createElement('div'),page=document.createElement('body');
+   frame.className='snapshot';frame.dataset.theme=lightTheme?'light':'dark';
+   page.className=document.body.className;
+   page.style.cssText='min-height:100vh;transform:translateY(-'+window.scrollY+'px)';
+   page.append(document.querySelector('.shell').cloneNode(true));
+   frame.append(page);shadow.append(css,document.querySelector('body>svg').cloneNode(true),frame);
+   document.body.append(layer);
+   for(const c of page.querySelectorAll('canvas'))c.getContext('2d').drawImage($(c.id),0,0);
+   page.querySelector('#list').scrollTop=$('list').scrollTop;
+   change();
+   await new Promise(resolve=>{
+    const start=performance.now();
+    function paint(now){
+     const u=Math.min(1,Math.max(0,(now-start)/duration));
+     const r=radius*u*(2-u);
+     const mask='radial-gradient(circle at '+x+'px '+y+'px,transparent '+r+'px,#000 '+(r+1)+'px)';
+     layer.style.webkitMaskImage=layer.style.maskImage=mask;
+     if(u<1)requestAnimationFrame(paint);else resolve();
+    }
+    requestAnimationFrame(paint);
+   });
+  }finally{layer.remove()}
+ }
+ button.onclick=async()=>{
+  if(busy)return;
+  const light=!lightTheme;
+  if(motion.matches){apply(light);return}
+  const rect=button.getBoundingClientRect();
+  const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+  const radius=Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)))+2;
+  const change=()=>apply(light);
+  busy=true;
+  root.style.setProperty('--wave-x',x+'px');
+  root.style.setProperty('--wave-y',y+'px');
+  root.style.setProperty('--wave-radius',radius+'px');
+  root.classList.add('theme-sweep');
+  try{
+   if(document.startViewTransition){
+    const transition=document.startViewTransition(change);
+    transition.ready.catch(()=>{}); // A resize may skip the animation.
+    await transition.finished;
+   }else await legacyReveal(x,y,radius,change);
+  }catch{
+   if(lightTheme!==light)change();
+  }finally{
+   root.classList.remove('theme-sweep');
+   for(const key of ['--wave-x','--wave-y','--wave-radius'])root.style.removeProperty(key);
+   busy=false;
+  }
+ };
+ window.addEventListener('pageshow',event=>{if(event.persisted&&lightTheme)apply(false)});
+})();
