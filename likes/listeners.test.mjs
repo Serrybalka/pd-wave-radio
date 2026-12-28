@@ -21,16 +21,22 @@ function fixture() {
     return handleListeners(new Request(url,{method:body?'POST':'GET',headers:{origin:from},
       body:body&&JSON.stringify(body)}),()=>store,()=>now);
   }
-  async function count(body) {
+  async function snapshot(body) {
     const response=await send(body);
     assert.equal(response.status,200);
     assert.equal(response.headers.get('access-control-allow-origin'),origin);
     assert.ok(response.headers.get('cache-control').includes('no-store'));
     const data=await response.json();
-    assert.deepEqual(Object.keys(data),['count']);
-    return data.count;
+    assert.deepEqual(Object.keys(data),['count','peak']);
+    if (data.peak) {
+      assert.deepEqual(Object.keys(data.peak),['count','at']);
+      assert(data.peak.count >= data.count);
+    }
+    return data;
   }
-  return {send,count,advance:n=>now+=n,data:()=>row?.data};
+  const count=async body=>(await snapshot(body)).count;
+  return {send,count,snapshot,advance:n=>now+=n,data:()=>row?.data,
+    restore:data=>{row={data:structuredClone(data),etag:randomUUID()}}};
 }
 const ping=(browser=randomUUID(),tab=randomUUID())=>({browser,tab,seq:1,active:true});
 
@@ -53,7 +59,40 @@ test('lease expires on server time, periodic heartbeat renews it, stale records 
   db.advance(60_000);assert.equal(await db.count({...a,seq:2}),2);
   db.advance(15_000);assert.equal(await db.count(),1);
   db.advance(60_000);assert.equal(await db.count(),0);
-  assert.deepEqual(db.data(),{});
+  assert.deepEqual(db.data(),{peak:{count:2,at:1_000_000}});
+});
+test('only a strictly higher live total replaces the peak and its first server timestamp',async()=>{
+  const db=fixture(),a=ping(),b=ping(),c=ping();
+  assert.deepEqual(await db.snapshot(),{count:0,peak:null});
+  assert.deepEqual(await db.snapshot(a),{count:1,peak:{count:1,at:1_000_000}});
+  db.advance(1000);
+  const top={count:2,at:1_001_000};
+  assert.deepEqual((await db.snapshot(b)).peak,top);
+  db.advance(500);
+  assert.deepEqual((await db.snapshot(ping(a.browser))).peak,top);
+  assert.deepEqual(await db.snapshot({...b,active:false,seq:2}),{count:1,peak:top});
+  db.advance(900);
+  assert.deepEqual(await db.snapshot({...b,seq:3}),{count:2,peak:top});
+  db.advance(250);
+  const next={count:3,at:1_002_650};
+  assert.deepEqual(await db.snapshot(c),{count:3,peak:next});
+  db.advance(90_000);
+  assert.deepEqual(await db.snapshot(),{count:0,peak:next});
+  const restarted=fixture(); restarted.restore(db.data());
+  assert.deepEqual(await restarted.snapshot(ping()),{count:1,peak:next});
+  assert.equal((await db.send({...a,peak:{count:99,at:1}})).status,400);
+});
+test('existing leases migrate on a read or a stop, ignoring expired listeners',async()=>{
+  const source=fixture(),a=ping(),b=ping();
+  await source.count(a);
+  await source.count(b);
+  const {peak,...legacy}=source.data();
+  const db=fixture();db.restore(legacy);
+  assert.deepEqual(await db.snapshot(),{count:2,peak:{count:2,at:1_000_000}});
+  db.restore(legacy);
+  assert.deepEqual(await db.snapshot({...b,active:false,seq:2}),{count:1,peak:{count:2,at:1_000_000}});
+  db.restore(legacy);db.advance(76_000);
+  assert.deepEqual(await db.snapshot(),{count:0,peak:null});
 });
 test('simultaneous writes, early stop, invalid inputs, foreign sites and storage errors',async()=>{
   const db=fixture(),a=ping();
@@ -61,6 +100,7 @@ test('simultaneous writes, early stop, invalid inputs, foreign sites and storage
   assert.equal(await db.count(a),0);
   await Promise.all(Array.from({length:12},()=>db.count(ping())));
   assert.equal(await db.count(),12);
+  assert.deepEqual((await db.snapshot()).peak,{count:12,at:1_000_000});
   for(const bad of [{},{...a,count:91},{...a,seq:-1},{...a,active:1},{...a,tab:'invalid'}])
     assert.equal((await db.send(bad)).status,400);
   assert.equal((await db.send(a,'https://example.com')).status,403);
