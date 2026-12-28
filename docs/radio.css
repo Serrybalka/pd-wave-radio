@@ -249,3 +249,35 @@ footer{padding:20px 0 32px;border-top:1px solid var(--rule);color:#979aa2;font-s
  from{clip-path:circle(0px at var(--wave-x) var(--wave-y))}
  to{clip-path:circle(var(--wave-radius) at var(--wave-x) var(--wave-y))}
 }
+
+/* The visualizer is independent of the playlist and transport controls. */
+#visuals{display:flex;align-items:stretch;max-width:400px;margin:0 auto 10px;padding:4px;gap:3px;background:#1a1b1f;border:1px solid #303135;border-radius:26px}
+#visuals button{white-space:nowrap;flex:1 0 auto;min-height:37px;padding:0 9px;border-radius:22px;gap:7px;letter-spacing:-.02em;color:#b9bbc2;font-size:.875rem;font-weight:700}
+#visuals svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+[data-theme=light] #visuals{background:#fff;border-color:#dfe1e6;box-shadow:0 3px 14px #181d2b08}
+[data-theme=light] #visuals button{color:var(--muted)}
+@media(hover:hover){
+ #visuals button:hover{background:#2c2d32;color:white}
+ [data-theme=light] #visuals button:hover{background:#edeff2;color:var(--fg)}
+}
+#visuals button[aria-pressed=true],[data-theme=light] #visuals button[aria-pressed=true]{color:#111309;background:var(--acid);box-shadow:0 1px 5px #0001}
+#visuals:not([hidden])+.art{height:clamp(244px,calc(42vh - 40px),409px)}
+#sculpture{display:block;position:absolute;top:0;height:min(100%,calc(110% - 51px));width:auto;max-width:100%;aspect-ratio:1;object-fit:contain;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#sculpture:active{cursor:grabbing}
+#sculpture:focus-visible{outline:2px solid var(--focus,var(--acid));outline-offset:1px;border-radius:15%}
+.art[data-form] .plume{background:radial-gradient(ellipse at 50% 46%,#5965ff22,transparent 65%)}
+[data-theme=light] .art[data-form] .plume{background:radial-gradient(ellipse at 50% 45%,#88b4ff24,transparent 64%)}
+.art .state{z-index:1}
+@media(max-width:720px){
+ #visuals{margin-bottom:8px}
+ #visuals:not([hidden])+.art{height:clamp(242px,calc(37svh - 25px),325px)}
+}
+@media(max-width:450px),(min-width:721px) and (max-width:1000px){
+ #visuals{gap:1px;padding:3px}
+ #visuals button{min-height:38px;gap:5px;font-size:.81rem;padding:0 5px}
+ #visuals svg{height:17px;width:17px}
+}
+@media(max-width:355px),(min-width:721px) and (max-width:760px){
+ #visuals button{padding:0 3px;gap:3px;font-size:.77rem}
+ #visuals svg{height:16px;width:16px}
+}

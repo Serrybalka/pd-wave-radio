@@ -46,5 +46,11 @@ def main():
     tmp=file.with_suffix('.tmp')
     tmp.write_text(json.dumps(cfg,ensure_ascii=False,separators=(',',':')))
     os.replace(tmp,file)
+    # The visualizer can still use the basic power envelope if analysis fails.
+    try:
+        from visual_levels import update
+        update(file.parent,[rel])
+    except (OSError,ValueError,ImportError,subprocess.CalledProcessError) as err:
+        print("Для трека доступна базовая визуализация.",err)
     print(args.name,rel,len(cfg['tracks']))
 if __name__=='__main__': main()

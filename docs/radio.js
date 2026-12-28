@@ -65,6 +65,7 @@ function makeDisc(){
 }
 let rotation=0,last=0,lightTheme=false;
 function vinyl(t,repaint=false){
+ if(wax.hidden){last=t;return}
  if(!repaint&&t-last<32)return;
  const song=tr[nowIndex],y=playing&&!reduced;
  if(y&&!repaint)rotation+=(Math.min(t-last,70))*.00056;
@@ -502,7 +503,8 @@ boot();
   button.title=light?'Включить тёмную тему':'Включить светлую тему';
   button.setAttribute('aria-label',button.title);
   document.querySelector('meta[name=theme-color]').content=light?'#f4f5f7':'#101113';
-  vinyl(performance.now(),true);
+  if(wax.hidden)window.dispatchEvent(new Event('pd:theme'));
+  else vinyl(performance.now(),true);
   drawProgress();
  }
  // Older WebViews: put an inert copy of the old UI above the live page,
