@@ -4,6 +4,7 @@ const audio=$('stream'),pi=Math.PI,tau=2*pi;
 const time=n=>Math.floor(Math.max(n,0)/60)+':'+String(Math.max(0,Math.floor(n%60))).padStart(2,'0');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let config,tr=[],cycle=0,nowIndex=-1,live=true,want=false,playing=false,view='upcoming',current=0,drag=false,serial=0,manualPos=0,pending=null;
+let autoPending=false;
 const icon=(id,name)=>$(id).querySelector('use').setAttribute('href','#'+name);
 const palette=['#c9ff4f','#b09bff','#ff774a','#56c2fe','#ffa8dc','#9cdbfc','#e8ff80','#9c87ff','#ffb55f','#80efd1','#89a3ff','#e1b8ff','#ff8a75','#9cd8ff','#ffcf6a','#c8fc5e','#f389da','#79d9ff','#a9a0ff','#ffe55e','#f7a4da'];
 const canvas=(n)=>{const a=document.createElement('canvas');a.height=a.width=n;return a};
@@ -61,7 +62,7 @@ function drawProgress(){
  let v=drag?Number($('seek').value):current;v=Math.max(0,Math.min(item.duration,v));
  const r=v/item.duration,c=$('wave').getContext('2d'),p=item.wave;
  c.clearRect(0,0,1100,90);c.lineCap='round';c.lineWidth=5.1;
- p.forEach((b,j)=>{const x=5+j*1090/(p.length-1),h=Math.max(3,.392*b);c.beginPath();c.moveTo(x,45-h);c.lineTo(x,45+h);c.strokeStyle=j/p.length<=r?'#e1fa0a':'#505257';c.stroke()});
+ p.forEach((b,j)=>{const x=5+j*1090/(p.length-1),h=Math.max(3,.392*b);c.beginPath();c.moveTo(x,45-h);c.lineTo(x,45+h);c.strokeStyle=j/p.length<r?'#e1fa0a':'#505257';c.stroke()});
  $('pointer').style.setProperty('--played',(r*100)+'%');
  $('elapsed').textContent=time(v);
  if(!drag)$('seek').value=v;
@@ -102,11 +103,16 @@ function display(i){
 }
 function state(){
  document.body.classList.toggle('on',playing);
- $('mode').hidden=!live;$('live').hidden=live;
- $('status').textContent=want&&!playing?'Подключение…':'В эфире';
- let desc=want?(live?'Выключить эфир':'Пауза'):(live?'Включить эфир':'Продолжить воспроизведение');
+ const idle=live&&!want;
+ $('listen').hidden=!idle;
+ $('mode').hidden=!live||idle;
+ $('live').hidden=live;
+ $('status').textContent=!playing?'Подключение…':audio.muted?'Звук выключен':'В эфире';
+ $('pointer').hidden=idle;
+ $('wax').classList.toggle('can-start',idle);
+ let desc=want&&!autoPending?(live?'Выключить эфир':'Пауза'):(live?'Включить эфир':'Продолжить воспроизведение');
  $('toggle').ariaLabel=$('toggle').title=desc;
- icon('toggle',want?(live?'stop':'pause'):'play');
+ icon('toggle',want&&!autoPending?(live?'stop':'pause'):'play');
  if('mediaSession' in navigator)navigator.mediaSession.playbackState=playing?'playing':'paused';
 }
 // A local blob keeps seeking independent of HTTP range support. Cache only a small window.
@@ -128,28 +134,46 @@ function prime(i){
    }
  }).catch(()=>retryAfter.set(path,Date.now()+20000)).finally(()=>fetching.delete(path));
 }
-function fail(id){
+// The station clock only determines where to join. It is never a playback timer.
+function idlePlayer(){
+ playing=want=autoPending=false;
+ pending=null;
+ if(live)current=manualPos=0;
+ else current=manualPos;
+ state();drawProgress();
+}
+function fail(id,error){
  if(serial!==id||!want)return;
- playing=want=false;pending=null;state();
- $('notice').textContent='Не удалось запустить звук. Нажмите воспроизведение ещё раз.';
+ const blocked=error?.name==='NotAllowedError';
+ idlePlayer();
+ $('notice').textContent=blocked?'':'Не удалось запустить звук. Нажмите воспроизведение ещё раз.';
+}
+function playingNow(){
+ if(!want||audio.paused||audio.ended||audio.readyState<2)return;
+ autoPending=false;playing=true;
+ if(!pending&&!drag&&!audio.seeking)current=audio.currentTime;
+ state();drawProgress();
 }
 function playNow(id){
- audio.play().then(()=>{if(serial===id&&want&&!audio.paused){playing=true;state()}})
- .catch(()=>fail(id));
+ // Invoke play synchronously for both play buttons so a tap works on mobile.
+ try{
+  const request=audio.play();
+  if(request)request.then(()=>{if(serial===id)playingNow()}).catch(error=>fail(id,error));
+ }catch(error){fail(id,error)}
 }
-function select(i,p=0,air=false){
+function select(i,p=0,air=false,automatic=false){
  if(!tr.length)return;
  if(air)[i,p]=station();
  i=(i+tr.length)%tr.length;
  const next=tr[i],id=++serial;
- live=air;playing=false;want=true;manualPos=current=p;pending={id,p};
+ live=air;playing=false;want=true;autoPending=automatic;
+ current=air?0:p;manualPos=p;pending={id,p};
  $('notice').textContent='';display(i);state();drawProgress();
  if(loaded!==next.src||audio.error){
   loaded=next.src;usingBlob=prepared.has(loaded);
   audio.src=prepared.get(loaded)||loaded;
  }
  if(audio.readyState>=1)syncStart();
- else {try{audio.currentTime=p}catch{}}
  playNow(id);
 }
 function syncStart(){
@@ -158,11 +182,13 @@ function syncStart(){
  try{audio.currentTime=Math.max(0,Math.min(t,tr[nowIndex].duration-.015));pending=null}catch{}
 }
 audio.onloadedmetadata=syncStart;
-audio.onplaying=()=>{if(want&&!audio.paused){playing=true;state()}};
+audio.onplaying=playingNow;
+audio.onwaiting=()=>{if(want&&playing){playing=false;state()}};
+audio.onvolumechange=()=>{if(tr.length)state()};
 audio.onpause=()=>{
- if(!audio.paused||audio.ended||pending||audio.seeking||!playing)return;
+ if(!audio.paused||audio.ended||pending||audio.seeking||!want)return;
  if(!live)manualPos=audio.currentTime;
- playing=want=false;state();
+ idlePlayer();
 };
 audio.onerror=()=>{if(want&&audio.error)fail(serial)};
 function advance(){
@@ -177,10 +203,12 @@ function advance(){
 audio.onended=advance;
 function stop(){
  ++serial;if(!live)manualPos=pending?.p??audio.currentTime;
- playing=want=false;pending=null;audio.pause();state();
+ audio.pause();idlePlayer();
 }
 function start(){if(tr.length)select(nowIndex,manualPos,live)}
-$('toggle').onclick=()=>want?stop():start();
+$('toggle').onclick=()=>want&&!autoPending?stop():start();
+$('listen').onclick=start;
+$('wax').onclick=()=>{if(live&&!want)start()};
 $('live').onclick=()=>select(0,0,true);
 $('prev').onclick=()=>select(nowIndex-1);
 $('nextTrack').onclick=()=>select(nowIndex+1);
@@ -190,7 +218,7 @@ function seekTo(t){
  if(!item||!Number.isFinite(t))return;
  const p=Math.max(0,Math.min(t,item.duration-.12));
  const shouldPlay=want||live;
- live=false;current=manualPos=p;
+ live=autoPending=false;current=manualPos=p;
  $('notice').textContent='';
  // An ordinary seek moves the existing media without reloading or pausing.
  if(loaded!==item.src||audio.error){select(nowIndex,p,false);return}
@@ -254,8 +282,8 @@ let tick=0;
 function loop(t){
  if(t-tick>=125){
  tick=t;
- if(!drag&&live&&!want){const [i,p]=station();display(i);current=p;prime(i)}
- else if(playing&&!pending&&!audio.seeking&&!drag){current=audio.currentTime;
+ if(playing&&!audio.paused&&!pending&&!audio.seeking&&!drag){
+   current=audio.currentTime;
  if(tr[nowIndex].duration-current<9)prime((nowIndex+1)%tr.length);
  }
  drawProgress();
@@ -276,13 +304,15 @@ function applyStation(o){
  tr=o.tracks;config=o;cycle=0;tr.forEach((m,i)=>{m.image=art(i);cycle+=m.duration});
  $('count').textContent=tr.length+' '+(tr.length%10===1&&tr.length%100!==11?'трек':tr.length%10>1&&tr.length%10<5&&![12,13,14].includes(tr.length%100)?'трека':'треков')+' · '+time(cycle);
  nowIndex=-1;
- const [i,p]=station();current=p;display(i);prime(i);state();drawProgress();
+ const [i]=station();current=0;display(i);state();drawProgress();
 }
 async function boot(){
  try{
  const res=await fetch('station.json',{cache:'no-store'});if(!res.ok)throw Error('station');
  applyStation(await res.json());makeDisc();$('brandmark').addEventListener('load',makeDisc);if(document.fonts)document.fonts.ready.then(makeDisc);
  seek.disabled=$('toggle').disabled=false;
+ // A rejected autoplay request leaves a stationary player and an explicit play action.
+ select(0,0,true,true);
  requestAnimationFrame(loop);
  setInterval(align,7000);
  setInterval(async()=>{try{const r=await fetch('station.json',{cache:'no-store'});if(!r.ok)return;const cfg=await r.json();if(!drag&&live&&cfg.tracks.length>tr.length){let work=want;applyStation(cfg);if(work)select(0,0,true)}}catch{}},120000);

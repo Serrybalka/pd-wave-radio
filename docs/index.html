@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#101113">
 <title>Волна продуктового дизайна · Радио PD</title>
 <meta name="description" content="Музыка из роликов о продуктовом дизайне, UX/UI и Figma. Слушайте эфир или выбирайте трек из плейлиста.">
-<link rel="icon" href="icon.svg"><link rel="stylesheet" href="radio.css"><script defer src="radio.js"></script>
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="radio.css?v=2"><script defer src="radio.js?v=2"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -25,7 +25,9 @@
 <main>
 <section class="deck" aria-label="Радиоплеер">
  <div class="art"><div class="plume"></div><canvas id="wax" width="1024" height="1024" aria-hidden="true"></canvas>
- <div class="state"><span id="mode"><i></i><span id="status">В эфире</span></span><button id="live" type="button" hidden><svg><use href="#radio"/></svg>Вернуться в эфир</button></div></div>
+ <div class="state">
+  <button id="listen" type="button" hidden><svg aria-hidden="true"><use href="#play"/></svg>Слушать эфир</button>
+  <span id="mode" role="status"><i></i><span id="status">Загрузка…</span></span><button id="live" type="button" hidden><svg><use href="#radio"/></svg>Вернуться в эфир</button></div></div>
  <div class="track" aria-live="polite"><h2 id="song">Волна продуктового дизайна</h2><p id="subtitle">Музыка из дизайн-роликов</p></div>
  <div class="timeline">
  <div class="seek"><canvas id="wave" width="1100" height="90" aria-hidden="true"></canvas><i id="pointer"></i><span id="stamp"></span><input id="seek" type="range" min="0" max="90" value="0" step="0.05" aria-label="Перемотать трек" disabled></div>
@@ -45,5 +47,5 @@
 </main>
 <footer><span>Product Design Radio</span><span>Музыка из роликов о продуктовом дизайне</span></footer>
 </div>
-<audio id="stream" preload="auto" playsinline></audio>
+<audio id="stream" preload="metadata" playsinline></audio>
 </body></html>

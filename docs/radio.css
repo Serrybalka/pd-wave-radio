@@ -24,12 +24,12 @@ main{display:grid;grid-template-columns:1.24fr 1fr;gap:clamp(40px,6.3vw,100px);p
 .plume{position:absolute;inset:-5% 0 -18%;pointer-events:none;background:radial-gradient(ellipse at 50% 43%,#8ca63239 0%,#6e803311 45%,transparent 69%);z-index:-1}
 #wax{height:100%;max-width:100%;position:absolute;object-fit:contain;filter:drop-shadow(0 13px 10px #0008)}
 .state{position:absolute;bottom:2px;justify-content:center;width:100%;gap:8px;pointer-events:none}
-#mode,#live{background:#1d2119;border:1px solid #3c4929;box-shadow:0 3px 17px #0007;border-radius:100px;padding:0 15px;height:35px;font-size:.83rem;font-weight:700;color:var(--acid);gap:8px}
+#mode,#live,#listen{background:#1d2119;border:1px solid #3c4929;box-shadow:0 3px 17px #0007;border-radius:100px;padding:0 15px;height:35px;font-size:.83rem;font-weight:700;color:var(--acid);gap:8px}
 #mode i{width:7px;height:7px;background:currentColor;border-radius:50%}
 body.on #mode i{box-shadow:0 0 9px #e1fa0a;animation:flash 1.5s ease-in-out infinite alternate}
 @keyframes flash{to{opacity:.5}}
-#live{pointer-events:auto;font-size:.9rem;height:39px;background:var(--acid);color:#101113;padding:0 18px}
-#live svg{width:21px}
+#live,#listen{pointer-events:auto;font-size:.9rem;height:39px;background:var(--acid);color:#101113;padding:0 18px}
+#live svg{width:21px}#listen svg{width:16px;height:16px}#wax.can-start{cursor:pointer}
 .track{margin-top:15px}
 .track h2{margin:0;font-size:clamp(2rem,4.5vh,3.35rem);letter-spacing:-.055em;line-height:1.14;overflow-wrap:anywhere}
 .track p{font-size:1.05rem;margin:6px 0 0;color:var(--muted);letter-spacing:-.018em}
@@ -41,7 +41,7 @@ body.on #mode i{box-shadow:0 0 9px #e1fa0a;animation:flash 1.5s ease-in-out infi
 .controls{justify-content:center;gap:clamp(26px,3vw,48px);margin-top:1px}
 .side{height:50px;width:50px;border-radius:50%}.side svg{width:28px;height:28px}#prev svg{transform:rotate(180deg)}
 #toggle{width:clamp(70px,9vh,88px);aspect-ratio:1;border-radius:50%;background:var(--acid);color:#0b0c0a;box-shadow:0 3px 38px #e1fa0a12}
-#toggle:hover,#live:hover{background:#eeff71}#toggle svg{width:38%;height:38%}
+#toggle:hover,#live:hover,#listen:hover{background:#eeff71}#toggle svg{width:38%;height:38%}
 .volume{gap:4px;justify-content:center}
 #sound{border-radius:50%;width:40px;height:40px}#sound svg{width:20px;height:20px}
 #level{appearance:none;width:130px;border-radius:8px;height:4px;background:linear-gradient(to right,#e1e2e4 var(--vol,82%),#505156 var(--vol,82%));margin:0 17px 0 0}
