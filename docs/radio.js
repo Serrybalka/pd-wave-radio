@@ -111,8 +111,34 @@ function bindLike(button,item){
 let favorites = new Set(), favoriteStatus = 'loading', playingFavorites = false;
 const playlistTabs = ['upcoming','all','favorites'];
 const tabKey='pd-wave:tab:v1', favoriteTrackKey='pd-wave:favorite-track:v1';
+const favoritePositionKey='pd-wave:favorite-position:v1';
 function recalled(key){try{return localStorage.getItem(key)}catch{return null}}
 function remember(key,value){try{localStorage.setItem(key,value)}catch{}}
+function favoritePosition(item){
+ try{
+  const mark=JSON.parse(recalled(favoritePositionKey));
+  if(mark?.src===item.src&&Number.isFinite(mark.seconds)&&mark.seconds>0&&mark.seconds<item.duration)return mark.seconds;
+ }catch{}
+ return 0;
+}
+let lastSavedPosition=0;
+function saveFavoritePosition(seconds){
+ const item=tr[nowIndex];
+ if(!playingFavorites||!item||!favorites.has(item.src)||!Number.isFinite(seconds))return;
+ if(recalled(favoriteTrackKey)!==item.src)remember(favoriteTrackKey,item.src);
+ remember(favoritePositionKey,JSON.stringify({src:item.src,seconds}));
+ lastSavedPosition=seconds;
+}
+// Use the media clock even in a background tab. During startup or a seek the
+// requested position is already saved and currentTime may still be zero.
+function checkpointFavorite(){
+ if(playingFavorites&&want&&!autoPending&&!pending&&!audio.seeking&&!audio.ended&&audio.readyState>=1)
+  saveFavoritePosition(audio.currentTime);
+}
+audio.ontimeupdate=()=>{
+ if(playingFavorites&&playing&&Math.abs(audio.currentTime-lastSavedPosition)>=1)checkpointFavorite();
+};
+window.addEventListener('pagehide',checkpointFavorite);
 let releaseStartup;
 window.addEventListener('pd:favorites',({detail})=>{
  favorites=detail.mine;
@@ -140,7 +166,7 @@ function playOnEntry(){
   const first=index>=0?index:tr.findIndex(item=>favorites.has(item.src));
   if(first>=0){
    playingFavorites=true;
-   select(first,0,false,true);
+   select(first,index>=0?favoritePosition(tr[first]):0,false,true);
    return;
   }
  }
@@ -189,7 +215,7 @@ function buildQ(){
  b.innerHTML='<img alt=""><span class="mini"><svg><use href="#play"/></svg><span class="equal"><i></i><i></i><i></i><i></i></span></span><span class="meta"><b></b><span></span></span><span class="dur"></span>';
  if(!o.image)o.image=art(i);
  b.querySelector('img').src=o.image;b.querySelector('b').textContent=o.name;b.querySelector('.meta span').textContent=o.theme;b.querySelector('.dur').textContent=time(Math.round(o.duration));
- b.onclick=()=>{playingFavorites=personal;select(i,0,false);if(innerWidth<=720)window.scrollTo({top:0,behavior:reduced?'instant':'smooth'})};
+ b.onclick=()=>{if(!personal)checkpointFavorite();playingFavorites=personal;select(i,0,false);if(innerWidth<=720)window.scrollTo({top:0,behavior:reduced?'instant':'smooth'})};
  const line=document.createElement('div'),down=document.createElement('a');
  line.className='entry'+(i===nowIndex?' active':'');
  down.className='get';down.innerHTML='<svg aria-hidden="true"><use href="#getmp3"/></svg>';
@@ -281,10 +307,9 @@ function playNow(id){
 function select(i,p=0,air=false,automatic=false){
  if(!tr.length)return;
  blockedOnEntry=false;
- if(air){playingFavorites=false;[i,p]=station()}
+ if(air){checkpointFavorite();playingFavorites=false;[i,p]=station()}
  i=(i+tr.length)%tr.length;
  const next=tr[i],id=++serial;
- if(playingFavorites&&favorites.has(next.src))remember(favoriteTrackKey,next.src);
  live=air;playing=false;want=true;autoPending=automatic;
  current=air?0:p;manualPos=p;pending={id,p};
  $('notice').textContent='';
@@ -295,6 +320,7 @@ function select(i,p=0,air=false,automatic=false){
  // Keep play() on the gesture stack. Artwork and queue rendering can follow.
  playNow(id);
  display(i);state();drawProgress();
+ if(playingFavorites)saveFavoritePosition(p);
  if(audio.readyState>=1)syncStart();
 }
 function syncStart(){
@@ -308,7 +334,7 @@ audio.onwaiting=()=>{if(want&&playing){playing=false;state()}};
 audio.onvolumechange=()=>{if(tr.length)state()};
 audio.onpause=()=>{
  if(!audio.paused||audio.ended||pending||audio.seeking||!want)return;
- if(!live)manualPos=audio.currentTime;
+ if(!live){manualPos=audio.currentTime;saveFavoritePosition(manualPos)}
  idlePlayer();
 };
 audio.onerror=()=>{if(want&&audio.error)fail(serial)};
@@ -323,7 +349,8 @@ function advance(){
 }
 audio.onended=advance;
 function stop(){
- ++serial;if(!live)manualPos=pending?.p??audio.currentTime;
+ ++serial;
+ if(!live){manualPos=pending?.p??audio.currentTime;saveFavoritePosition(manualPos)}
  audio.pause();idlePlayer();
 }
 function start(){if(tr.length)select(nowIndex,manualPos,live)}
@@ -340,6 +367,7 @@ function seekTo(t){
  const p=Math.max(0,Math.min(t,item.duration-.12));
  const shouldPlay=want||live;
  live=autoPending=blockedOnEntry=false;current=manualPos=p;
+ saveFavoritePosition(p);
  $('notice').textContent='';
  // An ordinary seek moves the existing media without reloading or pausing.
  if(loaded!==item.src||audio.error){select(nowIndex,p,false);return}
@@ -430,10 +458,10 @@ function align(){
  if(i!==nowIndex||Math.abs(audio.currentTime-p)>1.65)select(i,p,true);
  }
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)align()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpointFavorite();else align()});
 // If sound was blocked when opened in a background tab, try once on first display.
 if(document.hidden)document.addEventListener('visibilitychange',()=>{
- if(!document.hidden&&blockedOnEntry&&!want&&!help.open)select(nowIndex,0,live,true);
+ if(!document.hidden&&blockedOnEntry&&!want&&!help.open)select(nowIndex,manualPos,live,true);
 },{once:true});
 window.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();$('toggle').click()}});
 function applyStation(o){
