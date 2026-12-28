@@ -218,9 +218,17 @@ function buildQ(){
  b.innerHTML='<img alt=""><span class="mini"><svg><use href="#play"/></svg><span class="equal"><i></i><i></i><i></i><i></i></span></span><span class="meta"><b></b><span></span></span><span class="dur"></span>';
  if(!o.image)o.image=art(i);
  b.querySelector('img').src=o.image;b.querySelector('b').textContent=o.name;b.querySelector('.meta span').textContent=o.theme;b.querySelector('.dur').textContent=time(Math.round(o.duration));
- b.onclick=()=>{playingFavorites=personal;select(i,0,false);if(innerWidth<=720)window.scrollTo({top:0,behavior:reduced?'instant':'smooth'})};
  const line=document.createElement('div'),down=document.createElement('a');
  line.className='entry'+(i===nowIndex?' active':'');
+ b.onclick=()=>{
+  playingFavorites=personal;
+  if(innerWidth>720)return select(i);
+  const top=line.getBoundingClientRect().top;
+  select(i,0,false,false,line);
+  // Keep the tapped row under the finger if the title wraps or the autoplay hint closes.
+  const shift=line.getBoundingClientRect().top-top;
+  if(Math.abs(shift)>=1)window.scrollBy({top:shift,behavior:'instant'});
+ };
  down.className='get';down.innerHTML='<svg aria-hidden="true"><use href="#getmp3"/></svg>';
  const heart=document.createElement('button');
  heart.type='button';heart.className='like';
@@ -229,13 +237,25 @@ function buildQ(){
  bindLike(heart,o);
  bindDownload(down,o);line.append(b,heart,down);return line;}));
  $('list').scrollTop=view==='upcoming'?0:scroll;
+ syncQueueLikes();
+}
+function syncQueueLikes(){
  if(tr[nowIndex])bindLike($('like-current'),tr[nowIndex]);
  window.dispatchEvent(new Event('pd:queue'));
 }
-function display(i){
+function display(i,tappedRow){
  if(nowIndex===i)return;
  nowIndex=i;let item=tr[i];bindDownload($('download'),item);$('song').textContent=item.name;$('subtitle').textContent=item.theme;$('seek').max=item.duration;
- $('length').textContent=time(Math.round(item.duration));buildQ();
+ $('length').textContent=time(Math.round(item.duration));
+ if(tappedRow){
+  // Update in place. Rebuilding "Сейчас и далее" would move the tapped row to the top.
+  const old=$('list').querySelector('.entry.active');
+  old?.classList.remove('active');
+  old?.querySelector('.row').setAttribute('aria-current','false');
+  tappedRow.classList.add('active');
+  tappedRow.querySelector('.row').setAttribute('aria-current','true');
+  syncQueueLikes();
+ }else buildQ();
  if('mediaSession' in navigator&&typeof MediaMetadata!=='undefined'){
  if(!item.image)item.image=art(i);
  navigator.mediaSession.metadata=new MediaMetadata({title:item.name,artist:'Волна продуктового дизайна',album:item.theme,artwork:[{src:item.image,type:'image/png',sizes:'180x180'}]});
@@ -321,7 +341,7 @@ function playNow(id,retryMuted=autoPending&&audio.muted){
   if(request)request.then(()=>{if(serial===id)playingNow()}).catch(rejected);
  }catch(error){rejected(error)}
 }
-function select(i,p=0,air=false,automatic=false){
+function select(i,p=0,air=false,automatic=false,tappedRow=null){
  if(!tr.length)return;
  blockedOnEntry=false;
  if(air){checkpointFavorite();playingFavorites=false;[i,p]=station()}
@@ -336,7 +356,7 @@ function select(i,p=0,air=false,automatic=false){
  }
  // Keep play() on the gesture stack. Artwork and queue rendering can follow.
  playNow(id);
- display(i);state();drawProgress();
+ display(i,tappedRow);state();drawProgress();
  if(playingFavorites)saveFavoritePosition(p);
  if(audio.readyState>=1)syncStart();
 }
