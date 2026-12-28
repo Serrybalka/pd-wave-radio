@@ -7,8 +7,7 @@
  const modes=Array.from(group.querySelectorAll('button'));
  const hints={
   morph:'Морф. Нажмите для волны или потяните за сетку',
-  cube:'Куб. Нажмите, чтобы изменить ширину, или потяните, чтобы повернуть',
-  orbits:'Орбиты. Нажмите для вспышки звёзд или потяните за кольца'
+  cube:'Куб. Нажмите, чтобы изменить ширину, или потяните, чтобы повернуть'
  };
  const {sin:S,cos:C,PI,exp,abs,sqrt}=Math,T=2*PI;
  const clamp=(n,lo=0,hi=1)=>Math.min(hi,Math.max(lo,n));
@@ -67,16 +66,6 @@
   ctx.save();ctx.globalAlpha=strength;
   const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,color+'00');
   ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);ctx.restore();
- }
- function star(x,y,r,color,angle=0){
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.fillStyle=color;
-  ctx.beginPath();ctx.moveTo(0,-r);
-  const a=.075*r,b=.22*r;
-  ctx.bezierCurveTo(a,-b,b,-a,r,0);
-  ctx.bezierCurveTo(b,a,a,b,0,r);
-  ctx.bezierCurveTo(-a,b,-b,a,-r,0);
-  ctx.bezierCurveTo(-b,-a,-a,-b,0,-r);
-  ctx.closePath();ctx.fill();ctx.restore();
  }
  function rotate(a,b,c){
   const co=C(a),si=S(a),cc=C(b),ss=S(b),u=C(c),v=S(c);
@@ -180,71 +169,6 @@
   }
   ctx.restore();
  }
- // Three fibre bundles adapted from the orbital centreline in Morph Light.
- // Each orbit has its own plane, spectrum band and travelling highlight.
- function orbits(t,colors){
-  const tone=gradient(colors),drive=[bass,mid,treble],bright=lightTheme?'#313093':'#f4fcff';
-  halo(0,0,323,lightTheme?'#9990ff':'#5022f1',.18+.16*bass);
-  dust(t,321,tone);
-  const tilt=rotate(.1*S(t*.46)+pitch,.12*C(t*.34)+yaw,turnX*.16+.13*t-.18);
-  const fibres=[],glints=[];
-  for(let k=0;k<3;k++){
-   const rho=k*PI/3,lean=.354+.088*S(t*.72+k*2.09)+.075*drive[k];
-   const r=281+drive[k]*36+beat*10+impact*21;
-   const a=C(rho),b=S(rho),phase=t*(k===1?-1:1)*(.78+.14*k)+k*2.8;
-   const u=tilt(a,b,0),v=tilt(-b*lean,a*lean,sqrt(1-lean*lean));
-   for(let f=-10;f<=10;f++){
-    const lane=f/10,tw=lane*PI+phase*.32;
-    const spread=12+9*drive[k]+14*impact;
-    let prev=null;
-    for(let i=0;i<=128;i++){
-     const theta=i*T/128+phase,band=3*theta+tw+.33*t;
-     const R=r+spread*lane*(.56+.36*C(band))+(6+mid*6)*S(band+.4*k)+2.5*S(theta*7-t);
-     const X=C(theta)*R,Y=S(theta)*R,Z=lane*spread*(.63+.42*S(band));
-     const z=X*u[2]+Y*v[2]+Z,mag=1+z*.00027;
-     const x=(X*u[0]+Y*v[0]-Z*b)*mag,y=(X*u[1]+Y*v[1]+Z*a)*mag;
-     if(i%16===0){
-      const path=new Path2D();path.moveTo(x,y);
-      const near=clamp(.5+z/625),core=f===0;
-      const weight=(core?.94:.14+.19*(1-abs(lane)))*(.4+.66*near);
-      if(i<128)fibres.push({path,z,k,weight,width:core?2.45:1.04});
-      if(prev)prev.lineTo(x,y);
-      prev=path;
-     }else prev.lineTo(x,y);
-     if(i<128&&(f+10)%3===0&&(i+3*f)%4===0){
-      const flare=Math.max(0,C(theta-phase))**12;
-      glints.push([x,y,(1.08+flare*2+treble)*(1+z/840),z,k]);
-     }
-     if(f===0&&i===0)glints.push([x,y,10+7*drive[k]+beat*5,z,k]);
-    }
-   }
-  }
-  const shines=lightTheme?['#5123ca','#2362c8','#007b89']:['#c595ff','#7dadff','#77fbe8'];
-  const g=shines.map((col,i)=>gradient([colors[i],col,colors[i+2]]));
-  fibres.sort((a,b)=>a.z-b.z);
-  ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
-  for(const f of fibres){
-   ctx.strokeStyle=g[f.k];ctx.globalAlpha=f.weight;ctx.lineWidth=f.width;ctx.stroke(f.path);
-  }
-  for(const [x,y,r,z,k] of glints){
-   ctx.globalAlpha=clamp(.71+z/900);
-   ctx.fillStyle=shines[k];ctx.beginPath();ctx.arc(x,y,Math.min(4,r),0,T);ctx.fill();
-   if(r>7){halo(x,y,r*2.7,shines[k],.49);star(x,y,r,bright,t*.21)}
-  }
-  ctx.restore();
-  // A small constellation around the central pulsar.
-  const scale=1+.22*bass+.095*beat+.54*impact;
-  halo(0,0,139*scale,lightTheme?'#908bff':'#8c69ff',.63);
-  halo(0,0,72*scale,lightTheme?'#fdfdff':'#8eeeff',.85);
-  star(0,0,56*scale,tone,PI/4+S(t*.7)*.11);
-  star(0,0,92*scale,bright,S(t*.7)*.11);
-  star(0,0,51*scale,lightTheme?'#eefbff':'#ffffff',S(t*.7)*.11);
-  for(let i=0;i<5;i++){
-   const a=T*(i+.48)/5+.15*t,d=62+13*S(t+i)+treble*11+impact*52;
-   star(C(a)*d,S(a)*d,7+(i%3)*3.3+6*treble,shines[i%3],.3*t);
-  }
- }
-
  // The 64 rounded modules, two softboxes and depth buffer from Andromeda.
  // Build the reflection map only if this mode is actually selected.
  function makeCube(){
@@ -490,7 +414,7 @@ function makeRaster(){
   else if(mode==='cube'){
    renderCube??=makeCube();
    renderCube(clock);
-  }else orbits(clock,colors);
+  }
  }
  function frame(t){
   frameId=0;
@@ -516,7 +440,6 @@ function makeRaster(){
  function pulse(x,y){
   clickX=x;clickY=y;impact=1;
   if(mode==='cube')widthIndex=(widthIndex+1)%widths.length;
-  if(mode==='orbits')turnX+=.68;
   if(mode==='morph'&&reducedMotion.matches)turnX+=.38;
   wake(1650);
  }
