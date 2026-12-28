@@ -102,6 +102,11 @@ function bindDownload(a,item){
  a.title='Скачать «'+item.name+'» в MP3';
  a.setAttribute('aria-label',a.title);
 }
+function bindLike(button,item){
+ button.dataset.track=item.src;
+ button.dataset.song=item.name;
+ button.disabled=false;
+}
 function buildQ(){
  let scroll=$('list').scrollTop;
  let seq=tr.map((a,i)=>view==='all'?i:(nowIndex+i)%tr.length);
@@ -114,8 +119,15 @@ function buildQ(){
  const line=document.createElement('div'),down=document.createElement('a');
  line.className='entry'+(i===nowIndex?' active':'');
  down.className='get';down.innerHTML='<svg aria-hidden="true"><use href="#getmp3"/></svg>';
- bindDownload(down,o);line.append(b,down);return line;}));
+ const heart=document.createElement('button');
+ heart.type='button';heart.className='like';
+ heart.innerHTML='<svg aria-hidden="true"><use href="#heart"/></svg><span>–</span>';
+ heart.setAttribute('aria-pressed','false');
+ bindLike(heart,o);
+ bindDownload(down,o);line.append(b,heart,down);return line;}));
  $('list').scrollTop=view==='all'?scroll:0;
+ if(tr[nowIndex])bindLike($('like-current'),tr[nowIndex]);
+ window.dispatchEvent(new Event('pd:queue'));
 }
 function display(i){
  if(nowIndex===i)return;

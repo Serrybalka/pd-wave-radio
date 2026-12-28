@@ -11,11 +11,13 @@
  // Begin fetching the schedule in parallel with the interface.
  const firstSchedule = fetch('station.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
 </script>
-<link rel="stylesheet" href="radio.css?v=3">
-<script defer src="radio.js?v=3"></script>
+<link rel="stylesheet" href="radio.css?v=4">
+<script defer src="radio.js?v=4"></script>
+<script defer src="likes.js?v=1"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="heart" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" d="M12 20.7C10.7 19.7 2 13.9 2 8.6A5.4 5.4 0 0 1 12 5.7a5.4 5.4 0 0 1 10 2.9c0 5.3-8.7 11.1-10 12.1Z"/></symbol>
 <symbol id="getmp3" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></g></symbol>
 <symbol id="play" viewBox="0 0 24 24"><path d="M5 4.7Q5 1.8 7.6 3.2L20 10.5q2.4 1.5 0 3L7.6 20.8Q5 22.2 5 19.3Z"/></symbol>
 <symbol id="stop" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/></symbol>
@@ -46,7 +48,7 @@
   <button id="toggle" aria-label="Включить эфир" disabled><svg><use href="#play"/></svg></button>
   <button id="nextTrack" class="side" aria-label="Следующий трек"><svg><use href="#next"/></svg></button>
  </div>
- <div class="tools"><div class="volume"><button id="sound" aria-label="Выключить звук"><svg><use href="#loud"/></svg></button><input id="level" type="range" min="0" max="100" step="1" value="82" aria-label="Громкость"></div><a id="download" class="save" download><svg aria-hidden="true"><use href="#getmp3"/></svg>Скачать MP3</a></div>
+ <div class="tools"><div class="volume"><button id="sound" aria-label="Выключить звук"><svg><use href="#loud"/></svg></button><input id="level" type="range" min="0" max="100" step="1" value="82" aria-label="Громкость"></div><button type="button" class="like like-current" id="like-current" aria-label="Лайки" aria-pressed="false" disabled><svg aria-hidden="true"><use href="#heart"/></svg><span>–</span></button><a id="download" class="save" download><svg aria-hidden="true"><use href="#getmp3"/></svg>Скачать MP3</a></div>
  <div role="status" id="notice"></div>
  <div class="start-options">
   <button type="button" id="why" hidden aria-haspopup="dialog">Как включить автозапуск?</button>
@@ -57,8 +59,17 @@
 <div class="tabs" role="group" aria-label="Порядок треков"><button id="upcoming" aria-pressed="true">Сейчас и далее</button><button id="all" aria-pressed="false">Все треки</button></div>
 <div id="list"></div></section>
 </main>
-<footer><span>Product Design Radio</span><span>Музыка из роликов о продуктовом дизайне</span></footer>
+<footer><span>Product Design Radio</span><button type="button" id="about-likes" aria-haspopup="dialog">Как работают лайки</button><span>Музыка из роликов о продуктовом дизайне</span></footer>
 </div>
+<div class="like-toast" role="status" aria-live="polite" id="like-toast" hidden></div>
+<dialog id="likes-info" aria-labelledby="likes-info-title">
+ <form method="dialog">
+  <div class="help-title"><h2 id="likes-info-title">Как работают лайки</h2><button class="dismiss" aria-label="Закрыть" autofocus>×</button></div>
+  <p>Число рядом с сердцем показывает, сколько слушателей отметили трек. Яркое сердце означает, что среди них есть вы. Нажмите ещё раз, чтобы снять лайк.</p>
+  <p>При первом лайке радио сохраняет в этом браузере случайный код. Он позволяет узнать ваши отметки без регистрации. В другом браузере или после очистки данных сайта они не появятся.</p>
+  <p>Сервис на Netlify хранит отдельную анонимную отметку для каждого трека. IP-адрес не служит вашим идентификатором. Netlify ограничивает частоту запросов для защиты от накрутки.</p>
+ </form>
+</dialog>
 <audio id="stream" preload="auto" playsinline></audio>
 <dialog id="help" aria-labelledby="help-title">
  <form method="dialog">
