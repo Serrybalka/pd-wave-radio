@@ -12,7 +12,7 @@
  const firstSchedule = fetch('station.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
 </script>
 <link rel="stylesheet" href="radio.css?v=5">
-<script defer src="radio.js?v=5"></script>
+<script defer src="radio.js?v=6"></script>
 <script defer src="likes.js?v=2"></script>
 </head>
 <body>
@@ -36,7 +36,7 @@
 <section class="deck" aria-label="Радиоплеер">
  <div class="art"><div class="plume"></div><canvas id="wax" width="1024" height="1024" aria-hidden="true"></canvas>
  <div class="state">
-  <button id="listen" type="button" hidden><svg aria-hidden="true"><use href="#play"/></svg>Слушать эфир</button>
+  <button id="listen" type="button" hidden><svg aria-hidden="true"><use href="#play"/></svg><span id="listen-label">Слушать эфир</span></button>
   <span id="mode" role="status"><i></i><span id="status">Загрузка…</span></span><button id="live" type="button" hidden><svg><use href="#radio"/></svg>Вернуться в эфир</button></div></div>
  <div class="track" aria-live="polite"><h2 id="song">Волна продуктового дизайна</h2><p id="subtitle">Музыка из дизайн-роликов</p></div>
  <div class="timeline">
@@ -80,7 +80,7 @@
  <form method="dialog">
   <div class="help-title"><img src="icon.svg" width="38" height="38" alt=""><h2 id="help-title">Автозапуск радио</h2>
    <button value="close" aria-label="Закрыть" class="dismiss" autofocus>×</button></div>
-  <p>Радио запрашивает запуск со звуком при открытии. Если браузер ждёт нажатия, выберите «Слушать эфир».</p>
+  <p>Радио запрашивает запуск со звуком при открытии. Если браузер ждёт нажатия, выберите «<span id="help-action">Слушать эфир</span>».</p>
   <div id="desktop-tip" hidden><h3>В Chrome на компьютере</h3>
    <ol><li>Нажмите значок с ползунками слева от адреса сайта.</li>
     <li>Откройте «Настройки сайтов». Для пункта «Звук» выберите «Разрешить».</li>

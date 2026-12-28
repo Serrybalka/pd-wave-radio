@@ -110,11 +110,42 @@ function bindLike(button,item){
 // Browsing a tab never interrupts playback. Selecting a row sets the queue.
 let favorites = new Set(), favoriteStatus = 'loading', playingFavorites = false;
 const playlistTabs = ['upcoming','all','favorites'];
+const tabKey='pd-wave:tab:v1', favoriteTrackKey='pd-wave:favorite-track:v1';
+function recalled(key){try{return localStorage.getItem(key)}catch{return null}}
+function remember(key,value){try{localStorage.setItem(key,value)}catch{}}
+let releaseStartup;
 window.addEventListener('pd:favorites',({detail})=>{
  favorites=detail.mine;
  favoriteStatus=detail.status;
+ if(favoriteStatus!=='loading')releaseStartup?.();
  if(view==='favorites' && tr.length)buildQ();
 });
+// The schedule and the likes cache can arrive in either order. Never start the
+// live stream while the saved favorites queue is still being restored.
+function waitForFavorites(){
+ return new Promise(resolve=>{
+  releaseStartup=()=>{
+   clearTimeout(deadline);
+   releaseStartup=null;
+   resolve();
+  };
+  // Keep the player usable if the likes script itself fails to load.
+  const deadline=setTimeout(releaseStartup,10000);
+ });
+}
+function playOnEntry(){
+ if(view==='favorites'){
+  const last=recalled(favoriteTrackKey);
+  const index=favorites.has(last)?tr.findIndex(item=>item.src===last):-1;
+  const first=index>=0?index:tr.findIndex(item=>favorites.has(item.src));
+  if(first>=0){
+   playingFavorites=true;
+   select(first,0,false,true);
+   return;
+  }
+ }
+ select(0,0,true,true);
+}
 function queueIndex(step){
  for(let offset=1;offset<=tr.length;offset++){
   const i=(nowIndex+step*offset+tr.length)%tr.length;
@@ -183,12 +214,15 @@ function display(i){
 }
 function state(){
  document.body.classList.toggle('on',playing);
- const idle=live&&!want;
+ const waitingForFavorite=playingFavorites&&blockedOnEntry&&!want;
+ const idle=(live&&!want)||waitingForFavorite;
+ const label=waitingForFavorite?'Слушать избранное':'Слушать эфир';
+ $('listen-label').textContent=$('help-action').textContent=help.querySelector('.start-now').textContent=label;
  $('listen').hidden=!idle;
  $('why').hidden=!(blockedOnEntry&&idle);
  $('listen').classList.toggle('ready',idle&&blockedOnEntry);
  $('mode').hidden=!live||idle;
- $('live').hidden=live;
+ $('live').hidden=live||waitingForFavorite;
  $('status').textContent=!playing?'Подключение…':audio.muted?'Звук выключен':'В эфире';
  $('pointer').hidden=idle;
  $('wax').classList.toggle('can-start',idle);
@@ -227,7 +261,7 @@ function idlePlayer(){
 function fail(id,error){
  if(serial!==id||!want)return;
  const blocked=error?.name==='NotAllowedError';
- blockedOnEntry=blocked&&live;
+ blockedOnEntry=blocked&&(live||(playingFavorites&&autoPending));
  idlePlayer();
  $('notice').textContent=blocked?'Браузер ждёт нажатия для запуска звука.':'Не удалось запустить звук. Нажмите воспроизведение ещё раз.';
 }
@@ -250,6 +284,7 @@ function select(i,p=0,air=false,automatic=false){
  if(air){playingFavorites=false;[i,p]=station()}
  i=(i+tr.length)%tr.length;
  const next=tr[i],id=++serial;
+ if(playingFavorites&&favorites.has(next.src))remember(favoriteTrackKey,next.src);
  live=air;playing=false;want=true;autoPending=automatic;
  current=air?0:p;manualPos=p;pending={id,p};
  $('notice').textContent='';
@@ -294,7 +329,7 @@ function stop(){
 function start(){if(tr.length)select(nowIndex,manualPos,live)}
 $('toggle').onclick=()=>want&&!autoPending?stop():start();
 $('listen').onclick=start;
-$('wax').onclick=()=>{if(live&&!want)start()};
+$('wax').onclick=()=>{if((live||blockedOnEntry)&&!want)start()};
 $('live').onclick=()=>select(0,0,true);
 $('prev').onclick=()=>skip(-1);
 $('nextTrack').onclick=()=>skip(1);
@@ -348,11 +383,18 @@ seek.addEventListener('keydown',e=>{
  const positions={Home:0,End:Number(seek.max)-.25,ArrowLeft:current-5,ArrowDown:current-5,ArrowRight:current+5,ArrowUp:current+5,PageDown:current-10,PageUp:current+10};
  if(Object.hasOwn(positions,e.key)){e.preventDefault();seekTo(positions[e.key])}
 });
-for(const key of playlistTabs)$(key).onclick=()=>{
+function showTab(key){
  if(key!==view&&(key==='favorites'||view==='favorites'))$('list').scrollTop=0;
  view=key;
  for(const n of playlistTabs)$(n).setAttribute('aria-pressed',String(n===key));
  if(tr.length)buildQ();
+}
+const savedTab=recalled(tabKey);
+if(playlistTabs.includes(savedTab))showTab(savedTab);
+for(const key of playlistTabs)$(key).onclick=()=>{
+ remember(tabKey,key);
+ showTab(key);
+ if(key!=='favorites')releaseStartup?.();
 };
 function volume(v){
  v=Math.max(0,Math.min(100,v));audio.muted=v===0;
@@ -391,7 +433,7 @@ function align(){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)align()});
 // If sound was blocked when opened in a background tab, try once on first display.
 if(document.hidden)document.addEventListener('visibilitychange',()=>{
- if(!document.hidden&&blockedOnEntry&&live&&!want&&!help.open)select(0,0,true,true);
+ if(!document.hidden&&blockedOnEntry&&!want&&!help.open)select(nowIndex,0,live,true);
 },{once:true});
 window.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();$('toggle').click()}});
 function applyStation(o){
@@ -404,10 +446,11 @@ async function boot(){
  try{
  const initial=await firstSchedule;
  if(!initial)throw Error('station');
+ if(view==='favorites'&&favoriteStatus==='loading')await waitForFavorites();
  applyStation(initial);
  seek.disabled=$('toggle').disabled=false;
  // A rejected autoplay request leaves a stationary player and an explicit play action.
- select(0,0,true,true);
+ playOnEntry();
  makeDisc();$('brandmark').addEventListener('load',makeDisc);
  if(document.fonts)document.fonts.ready.then(makeDisc);
  requestAnimationFrame(loop);
