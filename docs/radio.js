@@ -4,7 +4,30 @@ const audio=$('stream'),pi=Math.PI,tau=2*pi;
 const time=n=>Math.floor(Math.max(n,0)/60)+':'+String(Math.max(0,Math.floor(n%60))).padStart(2,'0');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let config,tr=[],cycle=0,nowIndex=-1,live=true,want=false,playing=false,view='upcoming',current=0,drag=false,serial=0,manualPos=0,pending=null;
-let autoPending=false;
+let autoPending=false,blockedOnEntry=false;
+let installPrompt=null;
+window.addEventListener('beforeinstallprompt',event=>{
+ event.preventDefault();
+ installPrompt=event;
+ $('install').hidden=false;
+});
+window.addEventListener('appinstalled',()=>{installPrompt=null;$('install').hidden=true});
+$('install').onclick=async()=>{
+ if(!installPrompt)return;
+ const prompt=installPrompt;
+ installPrompt=null;$('install').hidden=true;
+ try{await prompt.prompt()}catch{$('notice').textContent='Установка доступна через меню браузера.'}
+};
+const help=$('help');
+$('host').textContent=location.hostname;
+const desktopChrome=/Chrome\//.test(navigator.userAgent)&&!/Android|Mobile|Edg\/|OPR\//.test(navigator.userAgent)&&!matchMedia('(display-mode: standalone)').matches;
+$('desktop-tip').hidden=!desktopChrome;
+$('generic-tip').hidden=desktopChrome;
+$('why').onclick=()=>help.showModal();
+help.querySelector('.start-now').onclick=e=>{
+ e.preventDefault();help.close();start();
+};
+help.addEventListener('click',e=>{if(e.target===help)help.close()});
 const icon=(id,name)=>$(id).querySelector('use').setAttribute('href','#'+name);
 const palette=['#c9ff4f','#b09bff','#ff774a','#56c2fe','#ffa8dc','#9cdbfc','#e8ff80','#9c87ff','#ffb55f','#80efd1','#89a3ff','#e1b8ff','#ff8a75','#9cd8ff','#ffcf6a','#c8fc5e','#f389da','#79d9ff','#a9a0ff','#ffe55e','#f7a4da'];
 const canvas=(n)=>{const a=document.createElement('canvas');a.height=a.width=n;return a};
@@ -85,6 +108,7 @@ function buildQ(){
  $('list').replaceChildren(...seq.map(i=>{
  let o=tr[i],b=document.createElement('button');b.className='row';b.ariaLabel='Слушать «'+o.name+'» с начала';b.setAttribute('aria-current',String(i===nowIndex));
  b.innerHTML='<img alt=""><span class="mini"><svg><use href="#play"/></svg><span class="equal"><i></i><i></i><i></i><i></i></span></span><span class="meta"><b></b><span></span></span><span class="dur"></span>';
+ if(!o.image)o.image=art(i);
  b.querySelector('img').src=o.image;b.querySelector('b').textContent=o.name;b.querySelector('.meta span').textContent=o.theme;b.querySelector('.dur').textContent=time(Math.round(o.duration));
  b.onclick=()=>{select(i,0,false);if(innerWidth<=720)window.scrollTo({top:0,behavior:reduced?'instant':'smooth'})};
  const line=document.createElement('div'),down=document.createElement('a');
@@ -105,6 +129,8 @@ function state(){
  document.body.classList.toggle('on',playing);
  const idle=live&&!want;
  $('listen').hidden=!idle;
+ $('why').hidden=!(blockedOnEntry&&idle);
+ $('listen').classList.toggle('ready',idle&&blockedOnEntry);
  $('mode').hidden=!live||idle;
  $('live').hidden=live;
  $('status').textContent=!playing?'Подключение…':audio.muted?'Звук выключен':'В эфире';
@@ -145,12 +171,13 @@ function idlePlayer(){
 function fail(id,error){
  if(serial!==id||!want)return;
  const blocked=error?.name==='NotAllowedError';
+ blockedOnEntry=blocked&&live;
  idlePlayer();
- $('notice').textContent=blocked?'':'Не удалось запустить звук. Нажмите воспроизведение ещё раз.';
+ $('notice').textContent=blocked?'Браузер ждёт нажатия для запуска звука.':'Не удалось запустить звук. Нажмите воспроизведение ещё раз.';
 }
 function playingNow(){
  if(!want||audio.paused||audio.ended||audio.readyState<2)return;
- autoPending=false;playing=true;
+ autoPending=blockedOnEntry=false;playing=true;
  if(!pending&&!drag&&!audio.seeking)current=audio.currentTime;
  state();drawProgress();
 }
@@ -163,18 +190,21 @@ function playNow(id){
 }
 function select(i,p=0,air=false,automatic=false){
  if(!tr.length)return;
+ blockedOnEntry=false;
  if(air)[i,p]=station();
  i=(i+tr.length)%tr.length;
  const next=tr[i],id=++serial;
  live=air;playing=false;want=true;autoPending=automatic;
  current=air?0:p;manualPos=p;pending={id,p};
- $('notice').textContent='';display(i);state();drawProgress();
+ $('notice').textContent='';
  if(loaded!==next.src||audio.error){
   loaded=next.src;usingBlob=prepared.has(loaded);
   audio.src=prepared.get(loaded)||loaded;
  }
- if(audio.readyState>=1)syncStart();
+ // Keep play() on the gesture stack. Artwork and queue rendering can follow.
  playNow(id);
+ display(i);state();drawProgress();
+ if(audio.readyState>=1)syncStart();
 }
 function syncStart(){
  if(!pending||pending.id!==serial||audio.readyState<1)return;
@@ -218,7 +248,7 @@ function seekTo(t){
  if(!item||!Number.isFinite(t))return;
  const p=Math.max(0,Math.min(t,item.duration-.12));
  const shouldPlay=want||live;
- live=autoPending=false;current=manualPos=p;
+ live=autoPending=blockedOnEntry=false;current=manualPos=p;
  $('notice').textContent='';
  // An ordinary seek moves the existing media without reloading or pausing.
  if(loaded!==item.src||audio.error){select(nowIndex,p,false);return}
@@ -298,24 +328,31 @@ function align(){
  }
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)align()});
+// If sound was blocked when opened in a background tab, try once on first display.
+if(document.hidden)document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&blockedOnEntry&&live&&!want&&!help.open)select(0,0,true,true);
+},{once:true});
 window.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();$('toggle').click()}});
 function applyStation(o){
  if(!o.tracks.length)throw Error('empty');
- tr=o.tracks;config=o;cycle=0;tr.forEach((m,i)=>{m.image=art(i);cycle+=m.duration});
+ tr=o.tracks;config=o;cycle=0;tr.forEach(m=>{cycle+=m.duration});
  $('count').textContent=tr.length+' '+(tr.length%10===1&&tr.length%100!==11?'трек':tr.length%10>1&&tr.length%10<5&&![12,13,14].includes(tr.length%100)?'трека':'треков')+' · '+time(cycle);
  nowIndex=-1;
- const [i]=station();current=0;display(i);state();drawProgress();
+ current=0;
 }
 async function boot(){
  try{
- const res=await fetch('station.json',{cache:'no-store'});if(!res.ok)throw Error('station');
- applyStation(await res.json());makeDisc();$('brandmark').addEventListener('load',makeDisc);if(document.fonts)document.fonts.ready.then(makeDisc);
+ const initial=await firstSchedule;
+ if(!initial)throw Error('station');
+ applyStation(initial);
  seek.disabled=$('toggle').disabled=false;
  // A rejected autoplay request leaves a stationary player and an explicit play action.
  select(0,0,true,true);
+ makeDisc();$('brandmark').addEventListener('load',makeDisc);
+ if(document.fonts)document.fonts.ready.then(makeDisc);
  requestAnimationFrame(loop);
  setInterval(align,7000);
- setInterval(async()=>{try{const r=await fetch('station.json',{cache:'no-store'});if(!r.ok)return;const cfg=await r.json();if(!drag&&live&&cfg.tracks.length>tr.length){let work=want;applyStation(cfg);if(work)select(0,0,true)}}catch{}},120000);
+ setInterval(async()=>{try{const r=await fetch('station.json',{cache:'no-store'});if(!r.ok)return;const cfg=await r.json();if(!drag&&live&&cfg.tracks.length>tr.length){let work=want;applyStation(cfg);if(work)select(0,0,true);else{display(station()[0]);state();drawProgress()}}}catch{}},120000);
  }catch(e){$('notice').textContent='Плейлист недоступен. Обновите страницу.';console.error(e)}
 }
 boot();

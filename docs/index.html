@@ -4,7 +4,15 @@
 <meta name="theme-color" content="#101113">
 <title>Волна продуктового дизайна · Радио PD</title>
 <meta name="description" content="Музыка из роликов о продуктовом дизайне, UX/UI и Figma. Слушайте эфир или выбирайте трек из плейлиста.">
-<link rel="icon" href="icon.svg"><link rel="stylesheet" href="radio.css?v=2"><script defer src="radio.js?v=2"></script>
+<link rel="icon" href="icon.svg">
+<link rel="manifest" href="app.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script>
+ // Begin fetching the schedule in parallel with the interface.
+ const firstSchedule = fetch('station.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
+</script>
+<link rel="stylesheet" href="radio.css?v=3">
+<script defer src="radio.js?v=3"></script>
 </head>
 <body>
 <svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
@@ -40,6 +48,10 @@
  </div>
  <div class="tools"><div class="volume"><button id="sound" aria-label="Выключить звук"><svg><use href="#loud"/></svg></button><input id="level" type="range" min="0" max="100" step="1" value="82" aria-label="Громкость"></div><a id="download" class="save" download><svg aria-hidden="true"><use href="#getmp3"/></svg>Скачать MP3</a></div>
  <div role="status" id="notice"></div>
+ <div class="start-options">
+  <button type="button" id="why" hidden aria-haspopup="dialog">Как включить автозапуск?</button>
+  <button type="button" id="install" hidden>Установить радио</button>
+ </div>
 </section>
 <section class="queue" aria-label="Музыка станции"><div class="queuehead"><h2>Плейлист</h2><span id="count"></span></div>
 <div class="tabs" role="group" aria-label="Порядок треков"><button id="upcoming" aria-pressed="true">Сейчас и далее</button><button id="all" aria-pressed="false">Все треки</button></div>
@@ -47,5 +59,19 @@
 </main>
 <footer><span>Product Design Radio</span><span>Музыка из роликов о продуктовом дизайне</span></footer>
 </div>
-<audio id="stream" preload="metadata" playsinline></audio>
+<audio id="stream" preload="auto" playsinline></audio>
+<dialog id="help" aria-labelledby="help-title">
+ <form method="dialog">
+  <div class="help-title"><img src="icon.svg" width="38" height="38" alt=""><h2 id="help-title">Автозапуск радио</h2>
+   <button value="close" aria-label="Закрыть" class="dismiss" autofocus>×</button></div>
+  <p>Радио запрашивает запуск со звуком при открытии. Если браузер ждёт нажатия, выберите «Слушать эфир».</p>
+  <div id="desktop-tip" hidden><h3>В Chrome на компьютере</h3>
+   <ol><li>Нажмите значок с ползунками слева от адреса сайта.</li>
+    <li>Откройте «Настройки сайтов». Для пункта «Звук» выберите «Разрешить».</li>
+    <li>Вернитесь к радио и обновите страницу.</li></ol>
+   <small>Разрешение действует на все страницы домена <span id="host"></span>.</small></div>
+  <p id="generic-tip" hidden>На телефоне или во встроенном браузере для звука может потребоваться нажатие при каждом входе.</p>
+  <button class="start-now" value="play">Слушать эфир</button>
+ </form>
+</dialog>
 </body></html>
