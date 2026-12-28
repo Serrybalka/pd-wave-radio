@@ -427,16 +427,32 @@ for(const key of playlistTabs)$(key).onclick=()=>{
  showTab(key);
  if(key!=='favorites')releaseStartup?.();
 };
-function volume(v){
- v=Math.max(0,Math.min(100,v));audio.muted=v===0;
+// Keep the last audible level for unmuting, even after a new visit.
+const levelKey='pd-level',mutedKey='pd-wave:muted:v1';
+let lastAudible=82;
+function volume(v,save=true){
+ v=Math.max(0,Math.min(100,v));
+ if(v>0)lastAudible=v;
+ audio.muted=v===0;
  try{audio.volume=v/100}catch{}
  $('level').value=v;$('level').style.setProperty('--vol',v+'%');
  icon('sound',v?'loud':'mute');$('sound').ariaLabel=v?'Выключить звук':'Включить звук';
- try{if(v)localStorage.setItem('pd-level',v)}catch{}
+ if(save){
+  remember(levelKey,String(lastAudible));
+  remember(mutedKey,v?'0':'1');
+ }
 }
-function cachedVol(){try{return Number(localStorage.getItem('pd-level'))||82}catch{return 82}}
-volume(cachedVol());
-$('sound').onclick=()=>volume(audio.muted?cachedVol():0);
+function restoreVolume(event){
+ if(event&&!event.persisted)return;
+ const saved=recalled(levelKey),muted=recalled(mutedKey);
+ if(event&&saved===null&&muted===null)return;
+ const level=Number(saved);
+ if(Number.isInteger(level)&&level>0&&level<=100)lastAudible=level;
+ volume(muted==='1'||saved==='0'?0:lastAudible,false);
+}
+restoreVolume();
+window.addEventListener('pageshow',restoreVolume);
+$('sound').onclick=()=>volume(audio.muted?lastAudible:0);
 $('level').oninput=()=>volume(Number($('level').value));
 if(/iPhone|iPad|iPod/.test(navigator.userAgent))$('level').hidden=true;
 if('mediaSession'in navigator)for(const [event,callback] of Object.entries({play:start,pause:stop,stop,
