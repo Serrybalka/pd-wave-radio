@@ -196,6 +196,51 @@ function updateCount(n,seconds){
  const word=n%10===1&&n%100!==11?'трек':n%10>1&&n%10<5&&![12,13,14].includes(n%100)?'трека':'треков';
  $('count').textContent=n+' '+word+' · '+time(seconds);
 }
+// A touch can arrive before the browser focuses the button. Media startup and
+// the mobile toolbar can move the viewport again after the click has returned.
+const touchLayout=event=>innerWidth<=720||event?.pointerType==='touch'||matchMedia('(pointer:coarse)').matches;
+const rowTop=line=>line.getBoundingClientRect().top-(window.visualViewport?.offsetTop||0);
+const rowPosition=line=>({top:rowTop(line),listTop:$('list').scrollTop,at:Date.now()});
+let releaseRow;
+function keepRowVisible(line,position){
+ releaseRow?.();
+ const list=$('list'),id=serial,controller=new AbortController();
+ const options={capture:true,passive:true,signal:controller.signal};
+ let timer;
+ function release(){
+  clearTimeout(timer);
+  controller.abort();
+  if(releaseRow===release)releaseRow=null;
+ }
+ function restore(){
+  if(controller.signal.aborted)return;
+  if(serial!==id||document.hidden)return release();
+  if(!line.isConnected)line=list.querySelector('.entry.active');
+  if(!line)return release();
+  if(list.scrollTop!==position.listTop)list.scrollTop=position.listTop;
+  const delta=rowTop(line)-position.top;
+  if(Math.abs(delta)>=1)document.scrollingElement.scrollTop+=delta;
+ }
+ releaseRow=release;
+ // Never compete with a subsequent swipe, tap, key press or mouse wheel.
+ for(const name of ['pointerdown','touchstart','touchmove','wheel','keydown','pagehide','orientationchange'])
+  window.addEventListener(name,release,options);
+ window.addEventListener('scroll',restore,options);
+ window.addEventListener('resize',restore,options);
+ window.visualViewport?.addEventListener('resize',restore,options);
+ window.visualViewport?.addEventListener('scroll',restore,options);
+ audio.addEventListener('loadedmetadata',restore,options);
+ audio.addEventListener('playing',()=>{
+  restore();
+  if(controller.signal.aborted)return;
+  clearTimeout(timer);
+  // Some browsers finish adjusting the viewport well after playback begins.
+  timer=setTimeout(release,4000);
+ },{...options,once:true});
+ timer=setTimeout(release,10000);
+ restore();
+ requestAnimationFrame(restore);
+}
 function buildQ(){
  let scroll=$('list').scrollTop;
  const personal=view==='favorites';
@@ -220,14 +265,21 @@ function buildQ(){
  b.querySelector('img').src=o.image;b.querySelector('b').textContent=o.name;b.querySelector('.meta span').textContent=o.theme;b.querySelector('.dur').textContent=time(Math.round(o.duration));
  const line=document.createElement('div'),down=document.createElement('a');
  line.className='entry'+(i===nowIndex?' active':'');
- b.onclick=()=>{
+ b.type='button';
+ let press;
+ b.onpointerdown=event=>{
+  press=touchLayout(event)&&event.isPrimary&&event.button===0?rowPosition(line):null;
+ };
+ b.onpointercancel=()=>{press=null};
+ b.onmousedown=event=>{if(press&&event.button===0)event.preventDefault()};
+ b.onclick=event=>{
+  const start=press&&Date.now()-press.at<1000?press:null;
+  press=null;
   playingFavorites=personal;
-  if(innerWidth>720)return select(i);
-  const top=line.getBoundingClientRect().top;
+  if(!start&&!touchLayout(event))return select(i);
+  const position=start||rowPosition(line);
   select(i,0,false,false,line);
-  // Keep the tapped row under the finger if the title wraps or the autoplay hint closes.
-  const shift=line.getBoundingClientRect().top-top;
-  if(Math.abs(shift)>=1)window.scrollBy({top:shift,behavior:'instant'});
+  keepRowVisible(line,position);
  };
  down.className='get';down.innerHTML='<svg aria-hidden="true"><use href="#getmp3"/></svg>';
  const heart=document.createElement('button');
@@ -343,6 +395,7 @@ function playNow(id,retryMuted=autoPending&&audio.muted){
 }
 function select(i,p=0,air=false,automatic=false,tappedRow=null){
  if(!tr.length)return;
+ releaseRow?.();
  blockedOnEntry=false;
  if(air){checkpointFavorite();playingFavorites=false;[i,p]=station()}
  i=(i+tr.length)%tr.length;
@@ -449,6 +502,7 @@ seek.addEventListener('keydown',e=>{
  if(Object.hasOwn(positions,e.key)){e.preventDefault();seekTo(positions[e.key])}
 });
 function showTab(key){
+ releaseRow?.();
  if(key!==view&&(key==='favorites'||view==='favorites'))$('list').scrollTop=0;
  // Leaving Favorites immediately restores full-list navigation, including
  // auto-advance and media buttons, without reloading the current audio.
