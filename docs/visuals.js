@@ -329,11 +329,14 @@
    }
   }else if(name==='sphere'){
    const base=rot(.29+.13*s(.38*t),0,-.28);
+   // Keep spinning in one direction at the cube's mean absolute yaw speed.
+   // The cube's yaw is 0.32*sin(0.44*t), and mean(abs(cos)) is 2/PI.
+   const spin=t*(.32*.44*2/PI);
    const rings=[3,7,10,12,12,10,7,3];
    for(let j=0;j<rings.length;j++){
     const a=(j-3.5)*PI/8,r=1.025+.075*bass+.06*beat+.032*s(4*a+t*2);
     for(let i=0;i<rings[j];i++){
-     const b=(i+.5*(j%2))*T/rings[j]+.46*t+.046*s(a*4+t);
+     const b=(i+.5*(j%2))*T/rings[j]+spin+.046*s(a*4+2*spin);
      const pos=base(r*c(a)*s(b),r*s(a),r*c(a)*c(b));
      pose.push([...pos,.151,...orientation(base,rot(-a,b,0)),.28+.22*c(a*4+t*2)]);
     }
