@@ -8,6 +8,8 @@ import numpy as np
 FPS = 24
 RATE = 24000
 SIZE = 2048
+# Eleven logarithmic columns. Keep the existing morph/cube envelope independent.
+EDGES = [28, 62, 105, 175, 290, 480, 800, 1320, 2180, 3600, 6000, 11000]
 
 def levels(path):
     raw = subprocess.run(['ffmpeg','-nostdin','-v','error','-i',str(path),'-map','0:a:0',
@@ -31,21 +33,33 @@ def levels(path):
     flux = np.maximum(0,np.diff(np.sqrt(spectrum),axis=0,prepend=0)).sum(axis=1)
     attacks = np.maximum(0,flux-np.convolve(flux,np.ones(13)/13,mode='same')*.92)
     attacks = np.clip(attacks/max(1e-6,np.percentile(attacks,98.8)),0,1)
-    # Two bytes per frame, four levels only. No PCM or frequency bins are stored.
+    # Four bits per level. Two bytes per frame for the original visualizer.
     bands = np.rint(np.column_stack([bass,mid,air,attacks])*15).astype('uint8')
     packed = (bands[:,::2]<<4)|bands[:,1::2]
-    return base64.b64encode(packed.tobytes()).decode('ascii')
+    # The equalizer loads its own file on demand. Flatten rows before packing
+    # so the last nibble is padding only when the number of frames is odd.
+    columns = np.column_stack([energy(a,b) for a,b in zip(EDGES, EDGES[1:])])
+    values = np.rint(columns.ravel()*15).astype('uint8')
+    if values.size % 2:
+        values = np.append(values, np.uint8(0))
+    eq = (values[::2]<<4)|values[1::2]
+    return tuple(base64.b64encode(v.tobytes()).decode('ascii') for v in (packed,eq))
 
 def update(docs,paths):
     dest = docs/'visual-levels.json'
+    eq_dest = docs/'equalizer.json'
     data = json.loads(dest.read_text()) if dest.exists() else {}
+    eq = json.loads(eq_dest.read_text()) if eq_dest.exists() else {}
     if data.get('fps') != FPS:
         data = {'fps':FPS,'tracks':{}}
+    if eq.get('fps') != FPS or eq.get('edges') != EDGES:
+        eq = {'fps':FPS,'edges':EDGES,'tracks':{}}
     for path in paths:
-        data['tracks'][path] = levels(docs/path)
-    tmp = dest.with_suffix('.tmp')
-    tmp.write_text(json.dumps(data,separators=(',',':'))+'\n')
-    tmp.replace(dest)
+        data['tracks'][path], eq['tracks'][path] = levels(docs/path)
+    for target, payload in ((dest,data), (eq_dest,eq)):
+        tmp = target.with_suffix('.tmp')
+        tmp.write_text(json.dumps(payload,separators=(',',':'))+'\n')
+        tmp.replace(target)
 
 if __name__ == '__main__':
     docs = Path(__file__).resolve().parents[1]/'docs'

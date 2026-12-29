@@ -6,10 +6,19 @@
  if(!ctx)return;
  const modes=Array.from(group.querySelectorAll('button'));
  const visualKey='pd-wave:visual:v1';
- const hints={
-  morph:'Морф. Нажмите для волны или потяните за сетку',
-  cube:'Куб. Нажмите, чтобы изменить ширину, или потяните, чтобы повернуть'
- };
+ const formKey='pd-wave:cube-form:v1';
+ const forms=['cube','sphere','equalizer','wave'];
+ const labels=['Куб','Сфера','Эквалайзер','Волна'];
+ let formIndex=Math.max(0,forms.indexOf(recalled(formKey)));
+ const equalizing=()=>mode==='cube'&&forms[formIndex]==='equalizer';
+ function describe(){
+  const hint=mode==='cube'
+   ? labels[formIndex]+'. Нажмите для перехода к форме «'+labels[(formIndex+1)%forms.length]+'». Потяните, чтобы повернуть.'
+   : 'Морф. Нажмите для волны или потяните за сетку';
+  surface.title=hint;
+  surface.setAttribute('aria-label',hint);
+  if(equalizing())loadSpectrum();
+ }
  const {sin:S,cos:C,PI,exp,abs,sqrt}=Math,T=2*PI;
  const clamp=(n,lo=0,hi=1)=>Math.min(hi,Math.max(lo,n));
  const mix=(a,b,t)=>a+(b-a)*t;
@@ -18,10 +27,9 @@
  let mode='vinyl',clock=0,previous=0,frameId=0,settle=0;
  let grab=null,hoverX=0,hoverY=0,turnX=0,turnY=0,yaw=0,pitch=0;
  let anchorX=0,anchorY=0,dragX=0,dragY=0,pullX=0,pullY=0,velX=0,velY=0;
- let impact=0,clickX=0,clickY=0,widthIndex=0,span=1,spanSpeed=0;
+ let impact=0,clickX=0,clickY=0;
  let levels=null,requested=false,envelope=null,source=null,beat=0;
  let bass=0,mid=0,treble=0,renderCube=null;
- const widths=[1,1.37,.68];
  const palettes=[
   ['#ac6bff','#bda2ff','#779cff','#64e3ff','#83ffce'],
   ['#7520cd','#6033cb','#3359e1','#006ebb','#017a80']
@@ -57,6 +65,49 @@
   beat=Math.max(strike,beat*exp(-dt*8.6));
   bass=mix(bass,lo,1-exp(-dt*(lo>bass?22:9)));
   mid=mix(mid,body,1-exp(-dt*12));treble=mix(treble,air,1-exp(-dt*19));
+ }
+ // Audio stays on the native player. Read the packed 11-band spectrum at its
+ // actual playback position, including after a seek or a favorite is resumed.
+ const heights=[5,6,7,5,6,7,6,5,7,6,4];
+ const power=new Float32Array(heights.length);
+ let spectrum=null,loadingSpectrum=false,eqSrc=null,eqTrack=null;
+ function loadSpectrum(){
+  if(spectrum||loadingSpectrum)return;
+  loadingSpectrum=true;
+  fetch('equalizer.json?v=1',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(data=>{
+   if(data?.fps>0&&data.edges?.length===heights.length+1&&data.tracks){
+    spectrum=data;eqSrc=null;
+   }
+  }).catch(()=>{}).finally(()=>{loadingSpectrum=false});
+ }
+ function bandValue(index){
+  const pair=eqTrack.charCodeAt(index>>1);
+  return ((index&1)?pair&15:pair>>4)/15;
+ }
+ let lastMediaTime=null,driftTime=0;
+ function updateBands(dt,active){
+  const item=tr[nowIndex],time=audio.currentTime;
+  const running=active&&item&&Number.isFinite(time);
+  if(running&&eqSrc!==item.src){
+   eqSrc=item.src;eqTrack=null;lastMediaTime=null;
+   const data=spectrum?.tracks[eqSrc];
+   if(data)try{eqTrack=atob(data)}catch{}
+  }
+  const count=power.length,frames=eqTrack?Math.floor(eqTrack.length*2/count):0;
+  const pos=frames&&running?clamp(time*spectrum.fps,0,frames-1):0;
+  const frame=Math.floor(pos),next=Math.min(frame+1,frames-1);
+  const jump=running&&(lastMediaTime===null||abs(time-lastMediaTime)>.25);
+  for(let i=0;i<count;i++){
+   let value=0;
+   if(running){
+    // Use the ordinary three-band track envelope while loading or offline.
+    value=frames?mix(bandValue(frame*count+i),bandValue(next*count+i),pos-frame)
+                :i<3?bass:i<7?mid:treble;
+   }
+   const rate=value>power[i]?28:11;
+   power[i]=jump?value:mix(power[i],value,1-exp(-dt*rate));
+  }
+  lastMediaTime=running?time:null;
  }
  function gradient(colors,offset=0){
   const g=ctx.createLinearGradient(-308+offset,-215,282+offset,174);
@@ -238,35 +289,161 @@
  }
  const indices=new Uint16Array(idx);
  const zs=[];
- function geometry(t){
-  const ph=t*.62,F=5.75;
+ // A rigid module is described by its centre, half-edge, three rotation angles
+ // and a light level. The same 64 modules appear in every formation.
+ function orientation(outer,inner){
+  const p=outer(...inner(1,0,0)),q=outer(...inner(0,1,0)),r=outer(...inner(0,0,1));
+  return [Math.atan2(q[2],r[2]),Math.asin(lim(-p[2],-1,1)),Math.atan2(p[1],p[0])];
+ }
+ const columnPitch=.238,baseline=-.975,restStep=.208,travel=.169,halfEdge=.092,maxTilt=PI/36;
+ // Fit the fully extended columns for the entire sway, not just this beat.
+ // Otherwise dragging the panel to an oblique angle can cause camera pumping.
+ function zoomForEQ(){
+  const view=rot(pitch,yaw,0);
+  let edge=0;
+  for(let i=0;i<heights.length;i++){
+   const x=(i-5)*columnPitch;
+   for(const y of [baseline,baseline+(heights[i]-1)*(restStep+travel)]){
+    for(const z of [-x*s(maxTilt),x*s(maxTilt)]){
+     const p=view(x,y,z);
+     edge=Math.max(edge,abs(p[0]),abs(p[1]));
+    }
+   }
+  }
+  return Math.min(.322,.447/(edge+sqrt(3)*halfEdge));
+ }
+ function formation(t){
+  const pose=[],name=forms[formIndex];
+  if(name==='cube'){
+   const ph=t*.62;
+   const base=rot(.47+.09*s(t*.59),-.668+.32*s(t*.44),-.13+.096*s(t*.57));
+   const spread=.397+.026*bass+.021*beat;
+   for(let i=0;i<total;i++){
+    const x=i%4-1.5,y=((i>>2)%4)-1.5,z=(i>>4)-1.5;
+    const kick=beat*(.5+.5*c(y+x*1.6+t*3));
+    const turn=rot(.04*c(ph+x),y*(.048+.073*mid)+.06*s(ph+y+.5),.018*s(ph+z)+kick*.075);
+    const k=spread+.011*s(ph+y+1);
+    const pos=base(...turn(k*x,y*(spread+.01)+.019*s(2*x+t)*treble,k*z));
+    const edge=.162+.009*c(ph+x-y-z)+.012*kick+.013*mid;
+    pose.push([...pos,edge,...orientation(base,turn),0]);
+   }
+  }else if(name==='sphere'){
+   const base=rot(.29+.13*s(.38*t),0,-.28);
+   const rings=[3,7,10,12,12,10,7,3];
+   for(let j=0;j<rings.length;j++){
+    const a=(j-3.5)*PI/8,r=1.025+.075*bass+.06*beat+.032*s(4*a+t*2);
+    for(let i=0;i<rings[j];i++){
+     const b=(i+.5*(j%2))*T/rings[j]+.46*t+.046*s(a*4+t);
+     const pos=base(r*c(a)*s(b),r*s(a),r*c(a)*c(b));
+     pose.push([...pos,.151,...orientation(base,rot(-a,b,0)),.28+.22*c(a*4+t*2)]);
+    }
+   }
+  }else if(name==='equalizer'){
+   // Neither the camera, module size nor baseline depends on the music.
+   // Slow yaw stays within five degrees, even on a strong downbeat.
+   const tilt=maxTilt*s(driftTime*T/32);
+   for(let i=0;i<heights.length;i++){
+    const x=(i-5)*columnPitch,level=power[i],step=restStep+travel*level;
+    for(let row=0;row<heights[i];row++){
+     pose.push([x*c(tilt),baseline+row*step,-x*s(tilt),halfEdge,.105,tilt,0,
+       level*(.35+.65*row/(heights[i]-1))]);
+    }
+   }
+  }else{
+   // Carry the crest at the slow cube drift rate. The beat lights the crest
+   // and bass changes amplitude without skipping forward in phase.
+   const a=.56+.085*c(t*.46),b=-.17+.09*s(t*.44),d=.08;
+   const base=rot(a,b,d);
+   for(let row=0;row<4;row++)for(let col=0;col<16;col++){
+    const x=col-7.5,z=row-1.5,p=x*.465-.48*t+z*.55+.45;
+    const y=(.517+.098*bass+.048*mid)*s(p)+.064*c(x*.73+t*.39);
+    const glow=(.52+.48*s(p))*(.36+.44*treble+.58*beat);
+    pose.push([...base(.164*x,y,.184*z),.073,a+.18*c(p),b+.09*s(p),d+.51*c(p),glow]);
+   }
+  }
+  return pose;
+ }
+ // Minimum-cost matching keeps neighbouring cubes together. Works for interrupted transitions, too.
+ function match(from,to){
+  const n=total,u=new Float64Array(n+1),v=new Float64Array(n+1),p=new Int16Array(n+1),way=new Int16Array(n+1);
+  const weights=from.map(f=>to.map(g=>(f[0]-g[0])**2+(f[1]-g[1])**2+(f[2]-g[2])**2));
+  const cost=new Float64Array(n+1),used=new Uint8Array(n+1);
+  for(let i=1;i<=n;i++){
+   p[0]=i;let j0=0;cost.fill(Infinity);used.fill(0);
+   do{
+    used[j0]=1;const i0=p[j0];let delta=Infinity,j1=0;
+    for(let j=1;j<=n;j++)if(!used[j]){
+     const cur=weights[i0-1][j-1]-u[i0]-v[j];
+     if(cur<cost[j]){cost[j]=cur;way[j]=j0}
+     if(cost[j]<delta){delta=cost[j];j1=j}
+    }
+    for(let j=0;j<=n;j++)if(used[j]){u[p[j]]+=delta;v[j]-=delta}else cost[j]-=delta;
+    j0=j1;
+   }while(p[j0]!==0);
+   do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0);
+  }
+  return to.map((_,j)=>from[p[j+1]-1]);
+ }
+ let displayed=null,transition=null,perspective=1;
+ const smooth=u=>u*u*(3-2*u);
+ const angle=(a,b)=>Math.atan2(s(b-a),c(b-a));
+ function cycle(){
+  // Match from the frame on screen, even during a drag or rapid clicks.
+  if(displayed&&!reducedMotion.matches){
+   const old=match(displayed,formation(clock));
+   const swirl=old.map(([x,y],i)=>Math.atan2(y,x)+.84*s(i*19+.27));
+   const delay=old.map(([x,y,z],i)=>.095*lim((1.3-y)/2.6)+.066*(.5+.5*s(3*i+z))+.055*lim(abs(x)));
+   transition={old,start:performance.now(),swirl,delay,perspective};
+  }else transition=null;
+  turnX=turnY=yaw=pitch=hoverX=hoverY=0;
+ }
+ function positions(t,now){
+  let target=formation(t);
+  const lens=equalizing()?0:1;
+  perspective=lens;
+  if(transition){
+   const {start,old,swirl,delay}=transition,elapsed=(now-start)*.001;
+   if(elapsed>=1.12||reducedMotion.matches)transition=null;
+   else{
+    perspective=lerp(transition.perspective,lens,smooth(lim(elapsed/1.1)));
+    target=target.map((g,i)=>{
+     const f=old[i],u=lim((elapsed-delay[i])/.88),q=smooth(smooth(u)*.46+u*.54);
+     const arc=s(q*PI),h=swirl[i],w=arc*(.26+.2*abs(s(i*7.3)));
+     const x=lerp(f[0],g[0],q),y=lerp(f[1],g[1],q),z=lerp(f[2],g[2],q);
+     const b=.43*w,sa=s(b),ca=c(b);
+     return [x*ca-y*sa+w*c(h),y*ca+x*sa+w*s(h),z+w*.65*s(i*5.7),
+      lerp(f[3],g[3],q),f[4]+angle(f[4],g[4])*q+arc*.55*c(h),
+      f[5]+angle(f[5],g[5])*q+arc*.74*s(h),f[6]+angle(f[6],g[6])*q+arc*.36*c(h+i),
+      lerp(f[7],g[7],q)+arc*.58];
+    });
+   }
+  }
+  if(pitch||yaw){
+   const turn=rot(pitch,yaw,0);
+   target=target.map(([x,y,z,r,a,b,d,v])=>[...turn(x,y,z),r,...orientation(turn,rot(a,b,d)),v]);
+  }
+  displayed=target;
+  return target;
+ }
+ function geometry(t,now){
+  const F=5.75,pose=positions(t,now);
   let ptr=0;
   const dark=!lightTheme;
-  const move=rot(.47+pitch+.09*s(t*.59),-.668+yaw+.32*s(t*.44),-.13+.096*s(t*.57));
   const flare=.25*s(.6*t)+.18*treble;
-  const spread=.397+.026*bass+.021*beat+.041*impact;
   zs.length=0;
   for(let i=0;i<total;i++){
-    const ix=i%4-1.5,iy=((i/4|0)%4)-1.5,iz=(i>>4)-1.5;
-    const wave=T*i/total;
-    const kick=beat*(.5+.5*c(iy+ix*1.6+t*3));
-    const tw=iy*(.048+.073*mid)+.06*s(ph+iy+.5)+impact*.21*iy;
-    const turn=rot(.04*c(ph+ix),tw,.018*s(ph+iz)+kick*.075);
-    const orient=(x,y,z)=>move(...turn(x,y,z));
-    const sx=span,sy=1.0/Math.sqrt(sx),sz=.50+.5*sx;
-    const k=spread+.011*s(ph+iy+1);
-    const [X,Y,Z]=orient(k*ix*sx,iy*(spread+.01)*sy+.019*s(2*ix+t)*treble,k*iz*sz);
+    const [X,Y,Z,edgeSize,a,b,d,shine]=pose[i],wave=T*i/total;
+    const orient=rot(a,b,d);
     zs.push([Z,i]);
     const U=orient(1,0,0),W=orient(0,1,0),H=orient(0,0,1);
-    const edgeSize=.162+.009*c(ph+ix-iy-iz)+.012*kick+.013*mid;
-    const u=edgeSize*sx,v=edgeSize*sy,h=edgeSize*sz;
-    const rad=Math.min(u,v)*.36,cham=Math.min(.034,rad*.92,h*.95);
+    const u=edgeSize,v=edgeSize,h=edgeSize;
+    const rad=u*.36,cham=Math.min(.034,u*.21);
     let primary=lim(.49+.285*X+.202*Y-.068*Z+.071*s(3*wave+1.5)+.086*treble);
     const radX=u-rad,radY=v-rad;
-    const pulse=.065*s(wave*5+.35*t);
+    const pulse=.065*s(wave*5+.35*t)+.165*shine;
     function pt(x,y,z,nx,ny,nz,shin,edge){
        const xx=X+x*U[0]+y*W[0]+z*H[0],yy=Y+x*U[1]+y*W[1]+z*H[1],zz=Z+x*U[2]+y*W[2]+z*H[2];
-       const per=F/(F-zz);
+       const per=F/(F-perspective*zz);
        const face=abs(nz)>.999;
        if(face){nx=0;ny=0}
        const fx=face?X+z*H[0]:xx,fy=face?Y+z*H[1]:yy,fz=face?Z+z*H[2]:zz;
@@ -293,9 +470,9 @@
          const cut=edge*(.24+.19*spec+.15*beat)+.071*glint*glint*glint;
          const pool=glint*glint*field*(.54+.46*c(5*fy+rim*3));
          const rr=tone[0]*film,gg=tone[1]*film,bb=tone[2]*film;
-         verts[ptr++]=lim(rr+soft*(.86-rr)+cut*.79+.045*pool,.035,.92);
-         verts[ptr++]=lim(gg+soft*(.913-gg)+cut*.98+.036*pool,.052,.947);
-         verts[ptr++]=lim(bb+soft*(.993-bb)+cut+.022+.044*pool,.109,.997)
+         verts[ptr++]=lim(rr+soft*(.86-rr)+cut*.79+.045*pool+.074*shine,.035,.95);
+         verts[ptr++]=lim(gg+soft*(.913-gg)+cut*.98+.036*pool+.072*shine,.052,.98);
+         verts[ptr++]=lim(bb+soft*(.993-bb)+cut+.022+.044*pool+.11*shine,.109,1)
        }else{
        verts[ptr++]=lim(r*base+(1-r*base)*white+edge*.1+sheen*s(fy*5+rim*3));
        verts[ptr++]=lim(g*base+(1-g*base)*white+edge*.21+sheen*.36);
@@ -369,34 +546,37 @@ function makeRaster(){
  buffer.width=buffer.height=n;
  const paint=buffer.getContext('2d'),image=paint.createImageData(n,n);
  const pixels=new Uint32Array(image.data.buffer);
- return t=>{
-  const scene=geometry(t);
+ function draw(t,now){
+  const scene=geometry(t,now);
   let edge=0;
   for(let i=0;i<verts.length;i+=6)edge=Math.max(edge,abs(verts[i]),abs(verts[i+1]));
-  const zoom=Math.min(.322,.447/edge);
+  const framing=perspective===1 ? .322 : lerp(zoomForEQ(),.322,perspective);
+  const zoom=Math.min(framing,.447/edge);
   raster(scene,n,zoom,pixels);
   paint.putImageData(image,0,0);
   halo(-70,-64,326,lightTheme?'#8a85ff':'#7156ff',.14+.065*bass);
   halo(90,76,275,'#30bffc',.098+treble*.056);
   ctx.drawImage(buffer,-center,-center,size,size);
- };
+ }
+ return {draw,cycle,reset(){transition=displayed=null}};
  }
  // Damped motion follows the pointer, then releases with a short spring.
  function advance(dt,active){
   const reduced=reducedMotion.matches;
   if(active)clock+=dt*(.68+.54*mid+.32*beat);
-  const target=widths[widthIndex];
+  if(equalizing()){
+   if(active)driftTime+=dt;
+   updateBands(dt,active);
+  }
   const yawGoal=turnX+.19*hoverX,pitchGoal=turnY-.16*hoverY;
   const follow=reduced?1:1-exp(-dt*(grab?23:9));
   yaw=mix(yaw,yawGoal,follow);pitch=mix(pitch,pitchGoal,follow);
-  if(reduced){span=target;pullX=dragX;pullY=dragY;impact=0;return}
+  if(reduced){pullX=dragX;pullY=dragY;impact=0;return}
   const steps=Math.ceil(dt*120)||1,h=dt/steps;
   for(let n=0;n<steps;n++){
    const k=grab?780:195,d=grab?42:16;
    velX+=h*(k*(dragX-pullX)-d*velX);velY+=h*(k*(dragY-pullY)-d*velY);
    pullX+=h*velX;pullY+=h*velY;
-   spanSpeed+=h*(172*(target-span)-17*spanSpeed);
-   span=clamp(span+h*spanSpeed,.61,1.46);
   }
   impact*=exp(-dt*3);
  }
@@ -414,7 +594,7 @@ function makeRaster(){
   if(mode==='morph')morph(clock,colors);
   else if(mode==='cube'){
    renderCube??=makeCube();
-   renderCube(clock);
+   renderCube.draw(clock,t);
   }
  }
  function frame(t){
@@ -425,7 +605,7 @@ function makeRaster(){
  }
  function wake(ms=1000){
   if(mode==='vinyl'||document.hidden)return;
-  settle=performance.now()+(reducedMotion.matches?90:ms);
+  settle=Math.max(settle,performance.now()+(reducedMotion.matches?90:ms));
   if(!frameId)frameId=requestAnimationFrame(frame);
  }
  function release(){
@@ -439,16 +619,23 @@ function makeRaster(){
   return [(e.clientX-rect.x-rect.width/2)*scale,(e.clientY-rect.y-rect.height/2)*scale+center-cy];
  }
  function pulse(x,y){
-  clickX=x;clickY=y;impact=1;
-  if(mode==='cube')widthIndex=(widthIndex+1)%widths.length;
-  if(mode==='morph'&&reducedMotion.matches)turnX+=.38;
+  if(mode==='cube'){
+   formIndex=(formIndex+1)%forms.length;
+   remember(formKey,forms[formIndex]);
+   describe();
+   renderCube.cycle();
+  }else{
+   clickX=x;clickY=y;impact=1;
+   if(reducedMotion.matches)turnX+=.38;
+  }
   wake(1650);
  }
  surface.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||e.button!==0||grab)return;
   e.preventDefault();
   const [x,y]=position(e);
-  grab={id:e.pointerId,x,y,a:yaw,b:pitch,moved:false};
+  const threshold=mode==='cube'?(e.pointerType==='touch'?8:5)*size/Math.min(surface.clientWidth,surface.clientHeight):11;
+  grab={id:e.pointerId,x,y,a:yaw,b:pitch,threshold,moved:false};
   anchorX=x;anchorY=y;turnX=yaw;turnY=pitch;
   hoverX=hoverY=0;
   surface.setPointerCapture(e.pointerId);
@@ -458,18 +645,18 @@ function makeRaster(){
   if(!e.isPrimary)return;
   const [x,y]=position(e);
   if(!grab){
-   if(e.pointerType==='mouse'&&!e.buttons){
+   if(e.pointerType==='mouse'&&!e.buttons&&!equalizing()){
     hoverX=clamp(x/center,-1,1);hoverY=clamp(y/center,-1,1);wake(630);
    }
    return;
   }
   if(e.pointerId!==grab.id)return;
   const dx=x-grab.x,dy=y-grab.y;
-  if(!grab.moved&&Math.hypot(dx,dy)<11)return;
+  if(!grab.moved&&Math.hypot(dx,dy)<grab.threshold)return;
   grab.moved=true;
   const amount=mode==='morph'?.0012:.0056;
   turnX=grab.a+clamp(dx,-1280,1280)*amount;
-  turnY=clamp(grab.b-dy*amount,-1.23,1.23);
+  turnY=clamp(grab.b+(mode==='cube'?dy:-dy)*amount,-1.23,1.23);
   dragX=clamp(dx*.86,-259,259);dragY=clamp(dy*.86,-255,255);
   wake();
  }
@@ -499,8 +686,8 @@ function makeRaster(){
   release();
   if(frameId)cancelAnimationFrame(frameId);
   frameId=0;mode=next;previous=0;
-  turnX=turnY=yaw=pitch=pullX=pullY=velX=velY=impact=spanSpeed=0;
-  widthIndex=0;span=1;
+  turnX=turnY=yaw=pitch=pullX=pullY=velX=velY=impact=0;
+  renderCube?.reset();
   for(const button of modes)button.setAttribute('aria-pressed',String(button.dataset.view===next));
   const disc=next==='vinyl';
   surface.hidden=disc;wax.hidden=!disc;
@@ -509,8 +696,7 @@ function makeRaster(){
    vinyl(performance.now(),true);
   }else{
    art.dataset.form=next;
-   surface.title=hints[next];
-   surface.setAttribute('aria-label',hints[next]);
+   describe();
    loadLevels();
    draw(performance.now(),true);wake();
   }
@@ -520,6 +706,15 @@ function makeRaster(){
    {duration:255,easing:'cubic-bezier(.2,.7,.27,1)'});
  }
  function restoreForm(){
+  const index=forms.indexOf(recalled(formKey));
+  if(index>=0&&index!==formIndex){
+   formIndex=index;
+   if(mode==='cube'){
+    renderCube.reset();
+    turnX=turnY=yaw=pitch=hoverX=hoverY=0;
+    describe();wake();
+   }
+  }
   const saved=recalled(visualKey);
   if(modes.some(button=>button.dataset.view===saved))displayForm(saved,false);
  }
