@@ -245,6 +245,12 @@ function buildQ(){
  let scroll=$('list').scrollTop;
  const personal=view==='favorites';
  let seq=tr.map((a,i)=>view==='upcoming'?(nowIndex+i)%tr.length:i);
+ // Pin the release in the catalog only. Keep the broadcast clock, artwork
+ // indices and the listener's favorites in their existing order.
+ if(view==='all'){
+  const pin=tr.findIndex(item=>item.featured);
+  if(pin>0)seq.unshift(...seq.splice(pin,1));
+ }
  if(personal)seq=seq.filter(i=>favorites.has(tr[i].src));
  const empty=$('favorites-empty');
  empty.hidden=!personal||seq.length>0;
